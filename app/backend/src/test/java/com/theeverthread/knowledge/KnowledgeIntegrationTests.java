@@ -7,16 +7,18 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.theeverthread.JpaTestDatabase;
 import com.theeverthread.knowledge.api.dto.*;
 import com.theeverthread.knowledge.api.exception.KnowledgeException;
 import com.theeverthread.knowledge.api.service.KnowledgeService;
+import com.theeverthread.knowledge.internal.repository.PassageEmbeddingRepository;
 import com.theeverthread.knowledge.internal.service.*;
 
 import org.junit.jupiter.api.*;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -32,6 +34,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 @Testcontainers
+@Import(JpaTestDatabase.class)
 @SpringBootTest(
         properties = {
             "management.health.mail.enabled=false",
@@ -54,8 +57,9 @@ class KnowledgeIntegrationTests {
     @Autowired KnowledgeService knowledge;
     @Autowired ClassificationWorker worker;
     @Autowired ClassificationTransactions transactions;
-    @Autowired JdbcTemplate jdbc;
+    @Autowired JpaTestDatabase databaseQueries;
     @Autowired AttributeCatalog catalog;
+    @Autowired PassageEmbeddingRepository passages;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
     @MockitoBean
@@ -75,10 +79,22 @@ class KnowledgeIntegrationTests {
         var other = discoveryTicket("outsider@example.com", workspaceFor("outsider@example.com"),
                 "Unrelated private note", "Knowledge", "Private material.");
         var vector = "[1" + ",0".repeat(511) + "]";
+        var model = "text-embedding-3-small";
+        var pending = passages.pending(0, model);
+        assertThat(pending).extracting(PassageEmbeddingRepository.Ticket::id)
+                .containsExactly(local.id(), other.id());
         for (var ticket : List.of(local, other)) {
-            jdbc.update("INSERT INTO KNOWLEDGE_PASSAGE_EMBEDDING VALUES (?, 0, 0, ?, CAST(? AS vector), 'text-embedding-3-small')",
-                    ticket.id(), ticket.content().details().getFirst().text(), vector);
+            var pendingTicket = pending.stream().filter(row -> row.id() == ticket.id()).findFirst().orElseThrow();
+            var text = ticket.content().details().getFirst().text();
+            passages.store(pendingTicket, model, List.of(text), List.of(vector));
+            assertThat(passages.cached(ticket.id(), model)).containsExactlyEntriesOf(Map.of(text, vector));
         }
+        assertThat(passages.pending(0, model)).isEmpty();
+
+        var stale = new PassageEmbeddingRepository.Ticket(local.id(), -1, "");
+        passages.store(stale, model, List.of("Stale content"), List.of(vector));
+        assertThat(passages.cached(local.id(), model))
+                .containsOnlyKeys(local.content().details().getFirst().text());
         var question = "How do I free up 8080?";
         doReturn(vector).when(embeddings).query(question);
         assertThat(knowledge.search("member@example.com", workspace, question, null, 20, null).items())
@@ -101,7 +117,7 @@ class KnowledgeIntegrationTests {
 
     @BeforeEach
     void setup() {
-        jdbc.execute("TRUNCATE KNOWLEDGE_TICKET, ACCOUNT, WORKSPACE CASCADE");
+        databaseQueries.execute("TRUNCATE KNOWLEDGE_TICKET, ACCOUNT, WORKSPACE CASCADE");
         workspace = createWorkspace();
         author = seed("member@example.com", "MEMBER", workspace);
         seed("admin@example.com", "ADMIN", workspace);
@@ -109,7 +125,7 @@ class KnowledgeIntegrationTests {
     }
 
     Long createWorkspace() {
-        return jdbc.queryForObject(
+        return databaseQueries.queryForObject(
                 "INSERT INTO WORKSPACE (NAME, STATUS) VALUES ('Shared workspace', 'ACTIVE')"
                         + " RETURNING ID",
                 Long.class);
@@ -117,14 +133,14 @@ class KnowledgeIntegrationTests {
 
     Long seed(String email, String role, Long workspaceId) {
         var id =
-                jdbc.queryForObject(
+                databaseQueries.queryForObject(
                         "INSERT INTO ACCOUNT (EMAIL, FULL_NAME, PASSWORD_HASH, STATUS,"
                                 + " DEFAULT_WORKSPACE_ID, UPDATED_AT) VALUES (?, 'Ada', 'unused',"
                                 + " 'ACTIVE', ?, CURRENT_TIMESTAMP) RETURNING ID",
                         Long.class,
                         email,
                         workspaceId);
-        jdbc.update(
+        databaseQueries.update(
                 "INSERT INTO WORKSPACE_MEMBERSHIP (ACCOUNT_ID, WORKSPACE_ID, ROLE) VALUES (?, ?,"
                         + " ?)",
                 id,
@@ -159,7 +175,7 @@ class KnowledgeIntegrationTests {
     void searchRanksFullTitleMatchesAndPagesOnlyWithinTheSelectedWorkspace() throws Exception {
         doReturn(Instant.parse("2026-11-26T12:00:00Z")).when(clock).instant();
         var otherWorkspace = workspaceFor("outsider@example.com");
-        jdbc.update(
+        databaseQueries.update(
                 "INSERT INTO WORKSPACE_MEMBERSHIP (ACCOUNT_ID, WORKSPACE_ID, ROLE) VALUES (?, ?,"
                     + " 'MEMBER')",
                 author,
@@ -405,7 +421,7 @@ class KnowledgeIntegrationTests {
         when(ai.answer(eq("What is the release procedure?"), anyList()))
                 .thenAnswer(
                         call -> {
-                            jdbc.update(
+                            databaseQueries.update(
                                     "DELETE FROM WORKSPACE_MEMBERSHIP WHERE ACCOUNT_ID = ? AND"
                                         + " WORKSPACE_ID = ?",
                                     author,
@@ -518,14 +534,14 @@ class KnowledgeIntegrationTests {
                                 .contentType("application/json")
                                 .content(json.writeValueAsString(update)))
                 .andExpect(status().isUnauthorized());
-        jdbc.update("DELETE FROM WORKSPACE_MEMBERSHIP WHERE ACCOUNT_ID=?", author);
+        databaseQueries.update("DELETE FROM WORKSPACE_MEMBERSHIP WHERE ACCOUNT_ID=?", author);
         assertThatThrownBy(
                         () ->
                                 knowledge.update(
                                         "member@example.com", workspace, created.id(), update))
                 .hasMessageContaining("access to this workspace");
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT VERSION FROM KNOWLEDGE_TICKET WHERE ID=?",
                                 Long.class,
                                 created.id()))
@@ -583,7 +599,7 @@ class KnowledgeIntegrationTests {
     @Test
     void editsFenceInFlightClassificationAndQueueFreshContent() {
         var created = knowledge.create("member@example.com", workspace, request());
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1"
                         + " second'");
         var oldWork = transactions.claim();
@@ -599,7 +615,7 @@ class KnowledgeIntegrationTests {
         assertThat(pending.version()).isEqualTo(1);
         assertThat(pending.classificationStatus()).isEqualTo("PENDING");
         assertThat(pending.attributes()).isEmpty();
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1"
                         + " second'");
         var newWork = transactions.claim();
@@ -655,7 +671,7 @@ class KnowledgeIntegrationTests {
 
     @Test
     void serializesGeneratedBigintIdsAsStringsBeyondJavascriptPrecision() throws Exception {
-        jdbc.execute("ALTER TABLE KNOWLEDGE_TICKET ALTER COLUMN ID RESTART WITH 9007199254740993");
+        databaseQueries.execute("ALTER TABLE KNOWLEDGE_TICKET ALTER COLUMN ID RESTART WITH 9007199254740993");
         var created = knowledge.create("member@example.com", workspace, request());
         assertThat(created.id()).isEqualTo(9007199254740993L);
         mvc.perform(
@@ -698,7 +714,7 @@ class KnowledgeIntegrationTests {
                                         ticket.id()))
                 .isInstanceOfSatisfying(
                         KnowledgeException.class, e -> assertThat(e.status()).isEqualTo(404));
-        jdbc.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE ID=?", author);
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE ID=?", author);
         assertThatThrownBy(
                         () ->
                                 knowledge.create(
@@ -706,8 +722,8 @@ class KnowledgeIntegrationTests {
                                         workspaceFor("member@example.com"),
                                         request()))
                 .hasMessageContaining("Verify your email");
-        jdbc.update("UPDATE ACCOUNT SET STATUS='ACTIVE' WHERE ID=?", author);
-        jdbc.update("UPDATE WORKSPACE SET STATUS='PENDING' WHERE ID=?", workspace);
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='ACTIVE' WHERE ID=?", author);
+        databaseQueries.update("UPDATE WORKSPACE SET STATUS='PENDING' WHERE ID=?", workspace);
         assertThatThrownBy(
                         () ->
                                 knowledge.get(
@@ -725,7 +741,7 @@ class KnowledgeIntegrationTests {
                     knowledge.create(
                             "member@example.com", workspaceFor("member@example.com"), request()));
         knowledge.create("outsider@example.com", workspaceFor("outsider@example.com"), request());
-        jdbc.update("UPDATE KNOWLEDGE_TICKET SET CREATED_AT='2026-10-01T12:00:00Z'");
+        databaseQueries.update("UPDATE KNOWLEDGE_TICKET SET CREATED_AT='2026-10-01T12:00:00Z'");
         var first =
                 knowledge.browse(
                         "admin@example.com", workspaceFor("admin@example.com"), null, null, null);
@@ -737,7 +753,7 @@ class KnowledgeIntegrationTests {
         var newest =
                 knowledge.create(
                         "member@example.com", workspaceFor("member@example.com"), request());
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE KNOWLEDGE_TICKET SET CLASSIFICATION_STATUS='FAILED' WHERE ID=?",
                 first.items().getFirst().id());
         var next =
@@ -784,7 +800,7 @@ class KnowledgeIntegrationTests {
                 "member@example.com",
                 workspaceFor("member@example.com"),
                 new CreateTicketRequest(UUID.randomUUID(), decision));
-        jdbc.update("UPDATE KNOWLEDGE_TICKET SET CLASSIFICATION_STATUS='FAILED'");
+        databaseQueries.update("UPDATE KNOWLEDGE_TICKET SET CLASSIFICATION_STATUS='FAILED'");
         var coding =
                 knowledge.browse(
                         "member@example.com",
@@ -910,14 +926,14 @@ class KnowledgeIntegrationTests {
                                 .with(user("member@example.com").roles("MEMBER"))
                                 .header("X-Workspace-Id", workspaceFor("member@example.com")))
                 .andExpect(status().isBadRequest());
-        jdbc.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE ID=?", author);
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE ID=?", author);
         mvc.perform(
                         get("/api/knowledge/tickets")
                                 .with(user("member@example.com").roles("MEMBER"))
                                 .header("X-Workspace-Id", workspaceFor("member@example.com")))
                 .andExpect(status().isForbidden());
-        jdbc.update("UPDATE ACCOUNT SET STATUS='ACTIVE' WHERE ID=?", author);
-        jdbc.update("UPDATE WORKSPACE SET STATUS='PENDING' WHERE ID=?", workspace);
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='ACTIVE' WHERE ID=?", author);
+        databaseQueries.update("UPDATE WORKSPACE SET STATUS='PENDING' WHERE ID=?", workspace);
         mvc.perform(
                         get("/api/knowledge/tickets")
                                 .with(user("member@example.com").roles("MEMBER"))
@@ -946,7 +962,7 @@ class KnowledgeIntegrationTests {
             assertThat(one.get(10, TimeUnit.SECONDS).id())
                     .isEqualTo(two.get(10, TimeUnit.SECONDS).id());
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM KNOWLEDGE_TICKET", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM KNOWLEDGE_TICKET", Integer.class))
                 .isEqualTo(1);
         var different =
                 new TicketContent("Changed", content().capture(), "Coding", content().details());
@@ -966,7 +982,7 @@ class KnowledgeIntegrationTests {
                 knowledge.create(
                         "member@example.com", workspaceFor("member@example.com"), request());
         // Make the job due independently of host/container clock precision.
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1 second'"
                         + " WHERE ID=?",
                 ticket.id());
@@ -980,7 +996,7 @@ class KnowledgeIntegrationTests {
         assertThat(classified.classificationStatus()).isEqualTo("COMPLETE");
         assertThat(classified.attributes()).containsExactly("area:backend", "type:coding");
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT CLASSIFICATION_VERSION FROM KNOWLEDGE_TICKET WHERE ID=?",
                                 String.class,
                                 ticket.id()))
@@ -1006,12 +1022,12 @@ class KnowledgeIntegrationTests {
                         workspaceFor("member@example.com"),
                         new CreateTicketRequest(UUID.randomUUID(), content));
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT CLASSIFICATION_VERSION FROM KNOWLEDGE_TICKET WHERE ID=?",
                                 String.class,
                                 ticket.id()))
                 .isNull();
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1 second'"
                         + " WHERE ID=?",
                 ticket.id());
@@ -1028,7 +1044,7 @@ class KnowledgeIntegrationTests {
                 .containsExactly("type:experience", "area:family");
 
         // Requeue only this fixture to exercise successful no-match, not provider failure.
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE KNOWLEDGE_TICKET SET CLASSIFICATION_STATUS='PENDING',"
                         + " NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE ID=?",
                 ticket.id());
@@ -1041,7 +1057,7 @@ class KnowledgeIntegrationTests {
         assertThat(unclassified.attributes()).isEmpty();
         assertThat(unclassified.content()).isEqualTo(content);
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT CLASSIFICATION_VERSION FROM KNOWLEDGE_TICKET WHERE ID=?",
                                 String.class,
                                 ticket.id()))
@@ -1054,7 +1070,7 @@ class KnowledgeIntegrationTests {
                 knowledge.create(
                         "member@example.com", workspaceFor("member@example.com"), request());
         // Make the job due independently of host/container clock precision.
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1 second'"
                         + " WHERE ID=?",
                 ticket.id());
@@ -1071,7 +1087,7 @@ class KnowledgeIntegrationTests {
         when(ai.classify(eq(content()), anyMap()))
                 .thenThrow(new IllegalStateException("provider unavailable"));
         for (int i = 0; i < 2; i++) {
-            jdbc.update(
+            databaseQueries.update(
                     "UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1"
                             + " second'");
             worker.runOnce();
@@ -1090,7 +1106,7 @@ class KnowledgeIntegrationTests {
     void databaseCatalogSupportsNewLabelsWithoutCodeChangesAndRetainsInactiveLabels()
             throws Exception {
         assertThat(catalog.definitions()).isNotEmpty();
-        jdbc.update(
+        databaseQueries.update(
                 "INSERT INTO KNOWLEDGE_ATTRIBUTE (ID, DISPLAY_LABEL, DESCRIPTION, SORT_ORDER)"
                         + " VALUES (?, ?, ?, ?)",
                 "area:gardening",
@@ -1101,7 +1117,7 @@ class KnowledgeIntegrationTests {
             var ticket =
                     knowledge.create(
                             "member@example.com", workspaceFor("member@example.com"), request());
-            jdbc.update(
+            databaseQueries.update(
                     "UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1"
                             + " second' WHERE ID=?",
                     ticket.id());
@@ -1113,7 +1129,7 @@ class KnowledgeIntegrationTests {
                                         .containsEntry("area:gardening", "Gardens and plants");
                                 // The in-flight result must retain the version of its actual prompt
                                 // snapshot.
-                                jdbc.update(
+                                databaseQueries.update(
                                         "UPDATE KNOWLEDGE_ATTRIBUTE SET ACTIVE=FALSE,"
                                                 + " DISPLAY_LABEL='Garden projects' WHERE"
                                                 + " ID='area:gardening'");
@@ -1129,7 +1145,7 @@ class KnowledgeIntegrationTests {
                                     .attributes())
                     .containsExactly("area:gardening");
             assertThat(
-                            jdbc.queryForObject(
+                            databaseQueries.queryForObject(
                                     "SELECT CLASSIFICATION_VERSION FROM KNOWLEDGE_TICKET WHERE"
                                             + " ID=?",
                                     String.class,
@@ -1150,19 +1166,19 @@ class KnowledgeIntegrationTests {
                                     .header("X-Workspace-Id", workspaceFor("member@example.com")))
                     .andExpect(status().isForbidden());
         } finally {
-            jdbc.update("DELETE FROM KNOWLEDGE_ATTRIBUTE WHERE ID='area:gardening'");
+            databaseQueries.update("DELETE FROM KNOWLEDGE_ATTRIBUTE WHERE ID='area:gardening'");
         }
     }
 
     @Test
     void emptyActiveCatalogCompletesWithoutCallingTheProvider() {
         var activeIds = catalog.definitions().keySet();
-        jdbc.update("UPDATE KNOWLEDGE_ATTRIBUTE SET ACTIVE=FALSE");
+        databaseQueries.update("UPDATE KNOWLEDGE_ATTRIBUTE SET ACTIVE=FALSE");
         try {
             var ticket =
                     knowledge.create(
                             "member@example.com", workspaceFor("member@example.com"), request());
-            jdbc.update(
+            databaseQueries.update(
                     "UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1"
                             + " second' WHERE ID=?",
                     ticket.id());
@@ -1175,7 +1191,7 @@ class KnowledgeIntegrationTests {
             verifyNoInteractions(ai);
         } finally {
             activeIds.forEach(
-                    id -> jdbc.update("UPDATE KNOWLEDGE_ATTRIBUTE SET ACTIVE=TRUE WHERE ID=?", id));
+                    id -> databaseQueries.update("UPDATE KNOWLEDGE_ATTRIBUTE SET ACTIVE=TRUE WHERE ID=?", id));
         }
     }
 
@@ -1185,14 +1201,14 @@ class KnowledgeIntegrationTests {
                 knowledge.create(
                         "member@example.com", workspaceFor("member@example.com"), request());
         // Make the job due independently of host/container clock precision.
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT=CURRENT_TIMESTAMP-INTERVAL '1 second'"
                         + " WHERE ID=?",
                 ticket.id());
         var oldWork = transactions.claim();
         assertThat(oldWork).isNotNull();
         assertThat(transactions.claim()).isNull();
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE KNOWLEDGE_TICKET SET LEASE_UNTIL=CURRENT_TIMESTAMP-INTERVAL '1 second'");
         var newWork = transactions.claim();
         transactions.complete(oldWork, List.of("area:backend"), catalog.definitions());
@@ -1234,7 +1250,7 @@ class KnowledgeIntegrationTests {
                         new RefinementRequest("title", content()));
         assertThat(result).isEqualTo(new RefinementView("title", "Safe retries"));
         verify(ai).refine(content().title(), "title", RefinementMode.PROOFREAD);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM KNOWLEDGE_TICKET", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM KNOWLEDGE_TICKET", Integer.class))
                 .isZero();
         var withoutCapture =
                 new TicketContent(content().title(), "", "Coding", content().details());
@@ -1452,7 +1468,7 @@ class KnowledgeIntegrationTests {
                                 .with(user("admin@example.com").roles("ADMIN"))
                                 .header("X-Workspace-Id", workspaceFor("admin@example.com")))
                 .andExpect(status().isForbidden());
-        jdbc.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='admin@example.com'");
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='admin@example.com'");
         mvc.perform(
                         get("/actuator/metrics")
                                 .with(user("admin@example.com").roles("ADMIN"))
@@ -1461,7 +1477,7 @@ class KnowledgeIntegrationTests {
     }
 
     Long workspaceFor(String email) {
-        return jdbc.queryForObject(
+        return databaseQueries.queryForObject(
                 "SELECT DEFAULT_WORKSPACE_ID FROM ACCOUNT WHERE EMAIL = ?", Long.class, email);
     }
 }

@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.theeverthread.JpaTestDatabase;
 import com.theeverthread.identity.api.service.IdentityService;
 import com.nimbusds.jose.*;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -14,10 +15,10 @@ import com.nimbusds.jwt.*;
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.*;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.client.registration.*;
 import org.springframework.security.oauth2.core.*;
@@ -40,6 +41,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * Executes the real authorization-code filters, token exchange, JWT checks, and session handler.
  */
 @Testcontainers
+@Import(JpaTestDatabase.class)
 @SpringBootTest(
         properties = {
             "theeverthread.registration.delivery.enabled=false",
@@ -59,7 +61,7 @@ class SocialCallbackIntegrationTests {
     }
 
     @Autowired MockMvc mvc;
-    @Autowired JdbcTemplate jdbc;
+    @Autowired JpaTestDatabase databaseQueries;
     @Autowired IdentityService identity;
     @MockitoBean ClientRegistrationRepository registrations;
     static HttpServer server;
@@ -116,7 +118,7 @@ class SocialCallbackIntegrationTests {
 
     @BeforeEach
     void setup() {
-        jdbc.execute("TRUNCATE ACCOUNT, WORKSPACE, REFRESH_SESSION CASCADE");
+        databaseQueries.execute("TRUNCATE ACCOUNT, WORKSPACE, REFRESH_SESSION CASCADE");
         tokenStatus = 200;
         profileStatus = 200;
         tokenBody.set(
@@ -213,8 +215,8 @@ class SocialCallbackIntegrationTests {
     }
 
     void noIdentity() {
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Long.class)).isZero();
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
     }
 
     @Test
@@ -285,7 +287,7 @@ class SocialCallbackIntegrationTests {
         callback("linkedin", rejected)
                 .andExpect(redirectedUrl("/login?social=PROVIDER_EMAIL_UNVERIFIED"));
         assertThat(identity.credentials("other@example.com")).isNull();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
     }
 
     @Test
@@ -325,7 +327,7 @@ class SocialCallbackIntegrationTests {
         mvc.perform(get("/api/auth/social/pending").session(authorization.session()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.provider").value("facebook"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Long.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Long.class)).isEqualTo(1);
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
     }
 }

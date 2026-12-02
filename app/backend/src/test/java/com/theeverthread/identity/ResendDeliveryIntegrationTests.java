@@ -5,6 +5,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.theeverthread.JpaTestDatabase;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.theeverthread.identity.api.dto.RegistrationRequest;
@@ -14,10 +15,10 @@ import com.theeverthread.identity.internal.service.EmailDeliveryWorker;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -38,6 +39,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 @Testcontainers
+@Import(JpaTestDatabase.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class ResendDeliveryIntegrationTests {
@@ -70,7 +72,7 @@ class ResendDeliveryIntegrationTests {
 
     @Autowired EmailDeliveryWorker worker;
 
-    @Autowired JdbcTemplate jdbc;
+    @Autowired JpaTestDatabase databaseQueries;
 
     @Autowired MockMvc mvc;
 
@@ -78,7 +80,7 @@ class ResendDeliveryIntegrationTests {
 
     @BeforeEach
     void setup() {
-        jdbc.execute("TRUNCATE ACCOUNT, WORKSPACE CASCADE");
+        databaseQueries.execute("TRUNCATE ACCOUNT, WORKSPACE CASCADE");
         requests.clear();
         providerId = UUID.randomUUID();
         loseFirstResponse = false;
@@ -106,7 +108,7 @@ class ResendDeliveryIntegrationTests {
         assertThat(requests.get(0).idempotencyKey()).startsWith("theeverthread/" + pending + "/");
         assertThat(requests.get(1).idempotencyKey()).isEqualTo(requests.get(0).idempotencyKey());
         assertThat(requests.get(1).body()).isEqualTo(requests.get(0).body());
-        assertThat(jdbc.queryForObject("SELECT PAYLOAD FROM EMAIL_OUTBOX", String.class)).isNull();
+        assertThat(databaseQueries.queryForObject("SELECT PAYLOAD FROM EMAIL_OUTBOX", String.class)).isNull();
 
         lastEvent = "delivered";
         when(clock.instant()).thenReturn(START.plusSeconds(360));
@@ -128,7 +130,7 @@ class ResendDeliveryIntegrationTests {
 
         assertThat(currentStatus()).isEqualTo("UNKNOWN");
         assertThat(requests).hasSize(1);
-        assertThat(jdbc.queryForObject("SELECT FAILURE_CODE FROM EMAIL_OUTBOX", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT FAILURE_CODE FROM EMAIL_OUTBOX", String.class))
                 .isEqualTo("RETRY_WINDOW_EXHAUSTED");
 
         var original = TestEmailDelivery.parse(id, requests.getFirst().body());
@@ -177,12 +179,12 @@ class ResendDeliveryIntegrationTests {
                         tracked, "email.delivered", START.plusSeconds(1), Map.of()));
         assertThat(currentStatus()).isEqualTo("FAILED");
         assertThat(
-                        jdbc.queryForList(
+                        databaseQueries.queryForList(
                                 "SELECT REASON FROM EMAIL_DELIVERY_EVENT WHERE KIND ="
                                         + " 'email.suppressed'",
                                 String.class))
                 .containsExactly("Address is on the suppression list");
-        assertThat(jdbc.queryForObject("SELECT TOKEN_HASH FROM VERIFICATION_EMAIL", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT TOKEN_HASH FROM VERIFICATION_EMAIL", String.class))
                 .isNull();
     }
 
@@ -212,7 +214,7 @@ class ResendDeliveryIntegrationTests {
                         Map.of("bounce", Map.of("message", "Mailbox unavailable"))));
         assertThat(currentStatus()).isEqualTo("FAILED");
         assertThat(identity.credentials(RECIPIENT).active()).isTrue();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Integer.class))
                 .isEqualTo(1);
     }
 

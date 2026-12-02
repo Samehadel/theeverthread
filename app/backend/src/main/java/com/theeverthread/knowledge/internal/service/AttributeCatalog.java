@@ -1,8 +1,9 @@
 package com.theeverthread.knowledge.internal.service;
 
+import com.theeverthread.knowledge.internal.repository.AttributeCatalogQueries;
+
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -21,27 +22,20 @@ import java.util.TreeMap;
 @RequiredArgsConstructor
 public class AttributeCatalog {
     public static final int MAX_SELECTIONS = 6;
-    private final JdbcTemplate jdbc;
+    private final AttributeCatalogQueries queries;
 
     public Map<String, String> definitions() {
-        return read("DESCRIPTION", true);
+        return read(queries.definitions());
     }
 
     /** Inactive entries retain their display labels for already classified tickets. */
     public Map<String, String> labels() {
-        return read("DISPLAY_LABEL", false);
+        return read(queries.labels());
     }
 
-    private Map<String, String> read(String column, boolean activeOnly) {
+    private Map<String, String> read(List<AttributeCatalogQueries.Entry> entries) {
         var values = new LinkedHashMap<String, String>();
-        jdbc.query(
-                        "SELECT ID, "
-                                + column
-                                + " FROM KNOWLEDGE_ATTRIBUTE"
-                                + (activeOnly ? " WHERE ACTIVE" : "")
-                                + " ORDER BY SORT_ORDER, ID",
-                        (row, index) -> Map.entry(row.getString(1), row.getString(2)))
-                .forEach(entry -> values.put(entry.getKey(), entry.getValue()));
+        entries.forEach(entry -> values.put(entry.getId(), entry.getValue()));
         return Collections.unmodifiableMap(values);
     }
 

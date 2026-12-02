@@ -19,4 +19,7 @@ public interface TicketRepository extends JpaRepository<TicketEntity, Long> {
     Optional<TicketEntity> findForUpdate(Long id, Long workspaceId);
 
     Optional<TicketEntity> findByIdAndWorkspaceId(Long id, Long workspaceId);
+
+    @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(:key, 0))", nativeQuery = true)
+    int lockSubmission(String key);
 }

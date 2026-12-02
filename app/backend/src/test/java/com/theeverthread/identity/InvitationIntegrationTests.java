@@ -7,16 +7,17 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.theeverthread.JpaTestDatabase;
 import com.theeverthread.identity.api.dto.*;
 import com.theeverthread.identity.api.exception.*;
 import com.theeverthread.identity.api.service.*;
 import com.theeverthread.identity.internal.service.*;
 
 import org.junit.jupiter.api.*;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -28,6 +29,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 @Testcontainers
+@Import(JpaTestDatabase.class)
 @SpringBootTest(properties = "theeverthread.registration.delivery.enabled=false")
 @AutoConfigureMockMvc
 class InvitationIntegrationTests {
@@ -48,7 +50,7 @@ class InvitationIntegrationTests {
     InvitationService invitations;
     @Autowired EmailDeliveryWorker worker;
     @Autowired
-    JdbcTemplate jdbc;
+    JpaTestDatabase databaseQueries;
     @Autowired
     MockMvc mvc;
     @MockitoBean ResendClient mail;
@@ -60,7 +62,7 @@ class InvitationIntegrationTests {
 
     @BeforeEach
     void setup() {
-        jdbc.execute("TRUNCATE TEAM_INVITATION, VERIFICATION_EMAIL, ACCOUNT, WORKSPACE CASCADE");
+        databaseQueries.execute("TRUNCATE TEAM_INVITATION, VERIFICATION_EMAIL, ACCOUNT, WORKSPACE CASCADE");
         when(clock.instant()).thenReturn(now);
         fake = new TestEmailDelivery(mail, webhook, clock);
         admin("admin@example.com", "acme.com");
@@ -112,13 +114,13 @@ class InvitationIntegrationTests {
         assertThat(result.email()).isEqualTo("person@gmail.com");
         assertThat(result.status()).isEqualTo("READY");
         assertThat(result.expiresAt()).isEqualTo(now.plus(Duration.ofDays(7)));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Integer.class)).isEqualTo(1);
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Integer.class)).isEqualTo(1);
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT LENGTH(TOKEN_HASH) FROM TEAM_INVITATION", Integer.class))
                 .isEqualTo(64);
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT PROVIDER_ID FROM EMAIL_OUTBOX WHERE ID=?",
                                 UUID.class,
                                 result.emailReference()))
@@ -144,21 +146,21 @@ class InvitationIntegrationTests {
         assertThat(sendAs("other@example.com", "new@example.com").status()).isEqualTo("READY");
         when(clock.instant()).thenReturn(now.plus(Duration.ofDays(7)));
         send("new@example.com");
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE TEAM_INVITATION SET STATUS='REVOKED' WHERE WORKSPACE_ID=(SELECT"
                         + " DEFAULT_WORKSPACE_ID FROM ACCOUNT WHERE EMAIL='admin@example.com')");
         send("new@example.com");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM TEAM_INVITATION", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM TEAM_INVITATION", Integer.class))
                 .isEqualTo(2);
         verify(mail, times(3)).submit(any(), any(byte[].class));
     }
 
     @Test
     void configurableCapCountsAdminButNotInvitationsAndAlsoBlocksFreshExpiredInvitations() {
-        jdbc.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=2");
+        databaseQueries.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=2");
         for (int i = 0; i < 4; i++) send("person" + i + "@gmail.com");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Integer.class)).isEqualTo(1);
-        jdbc.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=1");
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Integer.class)).isEqualTo(1);
+        databaseQueries.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=1");
         assertThatThrownBy(() -> send("fresh@example.com"))
                 .hasMessage(
                         "Your workspace has reached its limit of 1 active accounts. You cannot"
@@ -183,12 +185,12 @@ class InvitationIntegrationTests {
         doReturn(TestEmailDelivery.rejected()).when(mail).submit(any(), any(byte[].class));
         var failed = send("new@example.com");
         assertThat(failed.deliveryStatus()).isEqualTo("FAILED");
-        assertThat(jdbc.queryForObject("SELECT TOKEN_HASH FROM TEAM_INVITATION", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT TOKEN_HASH FROM TEAM_INVITATION", String.class))
                 .isNull();
         fake = new TestEmailDelivery(mail, webhook, clock);
         when(clock.instant()).thenReturn(now.plusSeconds(60));
         assertThat(resend(failed.id(), failed.email()).deliveryStatus()).isEqualTo("DELIVERED");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM TEAM_INVITATION", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM TEAM_INVITATION", Integer.class))
                 .isEqualTo(1);
     }
 
@@ -223,16 +225,16 @@ class InvitationIntegrationTests {
 
     @Test
     void invitationRollsBackIfTheEmailObligationCannotBeSaved() {
-        jdbc.execute(
+        databaseQueries.execute(
                 "ALTER TABLE EMAIL_OUTBOX ADD CONSTRAINT reject_invite"
                         + " CHECK (INVITATION_ID IS NULL)");
         try {
             assertThatThrownBy(() -> send("new@example.com")).isInstanceOf(RuntimeException.class);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM TEAM_INVITATION", Integer.class))
+            assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM TEAM_INVITATION", Integer.class))
                     .isZero();
             verifyNoInteractions(mail);
         } finally {
-            jdbc.execute("ALTER TABLE EMAIL_OUTBOX DROP CONSTRAINT reject_invite");
+            databaseQueries.execute("ALTER TABLE EMAIL_OUTBOX DROP CONSTRAINT reject_invite");
         }
     }
 
@@ -285,13 +287,13 @@ class InvitationIntegrationTests {
                                 .contentType("application/json")
                                 .content("{\"email\":\"new@gmail.com\"}"))
                 .andExpect(status().isNotFound());
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE WORKSPACE_MEMBERSHIP SET ROLE='MEMBER' WHERE ACCOUNT_ID=(SELECT ID FROM"
                         + " ACCOUNT WHERE EMAIL='admin@example.com')");
         assertThatThrownBy(() -> send("fresh@example.com"))
                 .isInstanceOfSatisfying(
                         IdentityException.class, e -> assertThat(e.status()).isEqualTo(403));
-        jdbc.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE" + " EMAIL='admin@example.com'");
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE" + " EMAIL='admin@example.com'");
         assertThatThrownBy(() -> send("fresh@example.com"))
                 .hasMessageContaining("Verify your email");
     }
@@ -378,7 +380,7 @@ class InvitationIntegrationTests {
                                         "X-Workspace-Id",
                                         identity.current("admin@example.com").workspaceId()))
                 .andExpect(status().isBadRequest());
-        jdbc.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='admin@example.com'");
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='admin@example.com'");
         assertThatThrownBy(
                         () ->
                                 invitations.history(
@@ -486,7 +488,7 @@ class InvitationIntegrationTests {
         assertThat(acceptance.preview(link).status()).isEqualTo("READY");
         rejected(recipient, "INVITATION_PENDING");
 
-        jdbc.update("UPDATE TEAM_INVITATION SET STATUS='REVOKED' WHERE ID=?", original.id());
+        databaseQueries.update("UPDATE TEAM_INVITATION SET STATUS='REVOKED' WHERE ID=?", original.id());
         send(recipient);
         assertThat(acceptance.preview(link).status()).isEqualTo("INVALID_INVITATION");
     }
@@ -539,7 +541,7 @@ class InvitationIntegrationTests {
                                 .sentAt())
                 .isNull();
         when(clock.instant()).thenReturn(now.plusSeconds(60));
-        jdbc.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=1");
+        databaseQueries.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=1");
         assertThatThrownBy(
                         () ->
                                 invitations.resend(
@@ -547,10 +549,10 @@ class InvitationIntegrationTests {
                                         identity.current("admin@example.com").workspaceId(),
                                         failed.id()))
                 .hasMessageContaining("limit of 1 active accounts");
-        jdbc.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=10");
+        databaseQueries.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=10");
         fake = new TestEmailDelivery(mail, webhook, clock);
         assertThat(resend(failed.id(), failed.email()).deliveryStatus()).isEqualTo("DELIVERED");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM TEAM_INVITATION", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM TEAM_INVITATION", Integer.class))
                 .isEqualTo(1);
         admin("other@example.com", "other.com");
         when(clock.instant()).thenReturn(now.plusSeconds(120));
@@ -562,7 +564,7 @@ class InvitationIntegrationTests {
                                         failed.id()))
                 .isInstanceOfSatisfying(
                         IdentityException.class, e -> assertThat(e.status()).isEqualTo(404));
-        jdbc.update("UPDATE ACCOUNT SET EMAIL='retry@example.com' WHERE EMAIL='other@example.com'");
+        databaseQueries.update("UPDATE ACCOUNT SET EMAIL='retry@example.com' WHERE EMAIL='other@example.com'");
         assertThat(
                         invitations
                                 .resend(
@@ -635,11 +637,11 @@ class InvitationIntegrationTests {
                                 .getFirst()
                                 .email())
                 .isEqualTo("listed29@example.com");
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE TEAM_INVITATION SET STATUS='REVOKED' WHERE EMAIL='listed0@example.com'");
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE TEAM_INVITATION SET EXPIRES_AT=? WHERE EMAIL='listed1@example.com'",
-                java.sql.Timestamp.from(now));
+                now);
         assertThat(
                         invitations.sent(
                                 "admin@example.com",
@@ -679,7 +681,7 @@ class InvitationIntegrationTests {
                                         "X-Workspace-Id",
                                         identity.current("admin@example.com").workspaceId()))
                 .andExpect(status().isForbidden());
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE WORKSPACE_MEMBERSHIP SET ROLE='MEMBER' WHERE ACCOUNT_ID=(SELECT ID FROM"
                         + " ACCOUNT WHERE EMAIL='admin@example.com')");
         assertThatThrownBy(
@@ -743,7 +745,7 @@ class InvitationIntegrationTests {
                                 .getFirst()
                                 .email())
                 .isEqualTo("member29@example.com");
-        jdbc.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='member0@example.com'");
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='member0@example.com'");
         admin("other@example.com", "other.com");
         assertThat(
                         invitations.members(
@@ -762,7 +764,7 @@ class InvitationIntegrationTests {
                                 "other@example.com",
                                 identity.current("other@example.com").workspaceId()))
                 .containsExactly(new ActiveMemberView("Ada", "other@example.com", "OWNER"));
-        jdbc.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='admin@example.com'");
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='admin@example.com'");
         assertThatThrownBy(
                         () ->
                                 invitations.members(
@@ -780,15 +782,15 @@ class InvitationIntegrationTests {
 
     void seedMember(String email, Long workspace, Instant updatedAt) {
         var id =
-                jdbc.queryForObject(
+                databaseQueries.queryForObject(
                         "INSERT INTO ACCOUNT(EMAIL, FULL_NAME, PASSWORD_HASH, STATUS,"
                             + " DEFAULT_WORKSPACE_ID, UPDATED_AT) VALUES (?, 'Member', 'unused',"
                             + " 'ACTIVE', ?, ?) RETURNING ID",
                         Long.class,
                         email,
                         workspace,
-                        java.sql.Timestamp.from(updatedAt));
-        jdbc.update(
+                        updatedAt);
+        databaseQueries.update(
                 "INSERT INTO WORKSPACE_MEMBERSHIP(ACCOUNT_ID, WORKSPACE_ID, ROLE) VALUES (?, ?,"
                     + " 'MEMBER')",
                 id,

@@ -11,7 +11,6 @@ import com.theeverthread.knowledge.internal.repository.TicketSummaryRepository;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +32,6 @@ public class KnowledgeServiceImpl implements KnowledgeService {
     private final TicketRepository tickets;
     private final TicketMapper mapper;
     private final TicketSummaryRepository summaries;
-    private final JdbcTemplate jdbc;
     private final JsonMapper json;
     private final Clock clock;
     private final KnowledgeAi ai;
@@ -56,10 +54,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         TicketRules.validate(request.content());
         // Serialize simultaneous retries for this author/key; the unique constraint is a second
         // guard.
-        jdbc.queryForObject(
-                "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
-                Object.class,
-                account.id() + ":" + request.submissionId());
+        tickets.lockSubmission(account.id() + ":" + request.submissionId());
         var existing = tickets.findByAuthorIdAndSubmissionId(account.id(), request.submissionId());
         if (existing.isPresent()) {
             if (!existing.get().getWorkspaceId().equals(workspaceId)

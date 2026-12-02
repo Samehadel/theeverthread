@@ -4,6 +4,7 @@ import com.theeverthread.identity.internal.entity.OutboundEmail;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
@@ -44,4 +45,14 @@ public interface OutboundEmailRepository extends JpaRepository<OutboundEmail, Lo
     Optional<OutboundEmail> findForUpdate(Long id);
 
     Optional<OutboundEmail> findByTokenHash(String tokenHash);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO EMAIL_DELIVERY_EVENT
+                (EVENT_KEY, EMAIL_ID, KIND, OCCURRED_AT, RECORDED_AT, REASON)
+            VALUES (:key, :emailId, :kind, :occurredAt, :recordedAt, :reason)
+            ON CONFLICT (EVENT_KEY) DO NOTHING
+            """, nativeQuery = true)
+    int recordEvent(String key, Long emailId, String kind, Instant occurredAt, Instant recordedAt,
+            String reason);
 }

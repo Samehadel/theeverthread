@@ -7,16 +7,17 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.theeverthread.JpaTestDatabase;
 import com.theeverthread.identity.api.dto.*;
 import com.theeverthread.identity.api.exception.*;
 import com.theeverthread.identity.api.service.*;
 import com.theeverthread.identity.internal.service.*;
 
 import org.junit.jupiter.api.*;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -28,6 +29,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 @Testcontainers
+@Import(JpaTestDatabase.class)
 @SpringBootTest(properties = "theeverthread.registration.delivery.enabled=false")
 @AutoConfigureMockMvc
 class InvitationAcceptanceIntegrationTests {
@@ -51,7 +53,7 @@ class InvitationAcceptanceIntegrationTests {
     @Autowired EmailDeliveryTransactions delivery;
     @Autowired EmailDeliveryWorker worker;
     @Autowired
-    JdbcTemplate jdbc;
+    JpaTestDatabase databaseQueries;
     @Autowired
     MockMvc mvc;
 
@@ -67,7 +69,7 @@ class InvitationAcceptanceIntegrationTests {
 
     @BeforeEach
     void setup() {
-        jdbc.execute(
+        databaseQueries.execute(
                 "TRUNCATE REFRESH_SESSION, TEAM_INVITATION, VERIFICATION_EMAIL, ACCOUNT,"
                         + " WORKSPACE CASCADE");
         when(clock.instant()).thenReturn(now);
@@ -106,24 +108,24 @@ class InvitationAcceptanceIntegrationTests {
         var link = invite("admin@example.com", "alice@example.com");
         assertThat(acceptance.preview(link).status()).isEqualTo("READY");
         assertThat(acceptance.preview(link).email()).isEqualTo("alice@example.com");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Integer.class)).isEqualTo(1);
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Integer.class)).isEqualTo(1);
         var account = acceptance.accept(registration(link), null);
         assertThat(account.accessRole()).isEqualTo("MEMBER");
         assertThat(account.workspaceId())
                 .isEqualTo(identity.current("admin@example.com").workspaceId());
-        assertThat(jdbc.queryForObject("SELECT TOKEN_HASH FROM TEAM_INVITATION", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT TOKEN_HASH FROM TEAM_INVITATION", String.class))
                 .isNull();
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT ACCEPTED_AT IS NOT NULL FROM TEAM_INVITATION",
                                 Boolean.class))
                 .isTrue();
-        jdbc.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='alice@example.com'");
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='PENDING' WHERE EMAIL='alice@example.com'");
         when(clock.instant()).thenReturn(now.plus(Duration.ofDays(8)));
         assertThat(acceptance.preview(link).status()).isEqualTo("INVITATION_USED");
         rejected(link, "INVITATION_USED");
         assertThat(identity.credentials("alice@example.com").active()).isFalse();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM VERIFICATION_EMAIL", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM VERIFICATION_EMAIL", Integer.class))
                 .isEqualTo(1);
     }
 
@@ -147,16 +149,16 @@ class InvitationAcceptanceIntegrationTests {
                                         new MemberRegistrationRequest(link, null, "Memberpass!"),
                                         null))
                 .isInstanceOf(IdentityException.class);
-        jdbc.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=1");
+        databaseQueries.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=1");
         assertThat(acceptance.preview(link).message())
                 .isEqualTo(
                         "This workspace has reached its limit of 1 active accounts. Your"
                                 + " invitation cannot be accepted. Please contact the workspace"
                                 + " administrator.");
         rejected(link, "ACCOUNT_LIMIT");
-        assertThat(jdbc.queryForObject("SELECT STATUS FROM TEAM_INVITATION", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT STATUS FROM TEAM_INVITATION", String.class))
                 .isEqualTo("READY");
-        jdbc.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=2");
+        databaseQueries.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=2");
         assertThat(acceptance.accept(registration(link), null).accessRole()).isEqualTo("MEMBER");
     }
 
@@ -166,7 +168,7 @@ class InvitationAcceptanceIntegrationTests {
         when(clock.instant()).thenReturn(now.plus(Duration.ofDays(7)));
         rejected(link, "INVITATION_UNUSABLE");
         when(clock.instant()).thenReturn(now);
-        jdbc.update("UPDATE TEAM_INVITATION SET STATUS='REVOKED'");
+        databaseQueries.update("UPDATE TEAM_INVITATION SET STATUS='REVOKED'");
         rejected(link, "INVITATION_UNUSABLE");
         var replacement = invite("admin@example.com", "alice@example.com");
         rejected(link, "INVALID_INVITATION");
@@ -180,22 +182,22 @@ class InvitationAcceptanceIntegrationTests {
         identity.register(
                 new RegistrationRequest("Old profile", "alice@example.com", "Oldpassword!"));
         var accountId =
-                jdbc.queryForObject(
+                databaseQueries.queryForObject(
                         "SELECT ID FROM ACCOUNT WHERE EMAIL='alice@example.com'", Long.class);
         var attempt = delivery.claim(identity.deliveryStatus("alice@example.com").emailReference());
         var link = invite("admin@example.com", "alice@example.com");
         assertThat(acceptance.preview(link).status()).isEqualTo("READY");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Integer.class))
                 .isEqualTo(1);
         var member =
                 acceptance.accept(
                         new MemberRegistrationRequest(link, "Ignored", "Oldpassword!"), null);
         assertThat(member.id()).isEqualTo(accountId);
         assertThat(member.fullName()).isEqualTo("Old profile");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Integer.class))
                 .isEqualTo(2);
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT COUNT(*) FROM VERIFICATION_EMAIL WHERE ACCOUNT_ID=?",
                                 Integer.class,
                                 accountId))
@@ -236,11 +238,11 @@ class InvitationAcceptanceIntegrationTests {
     void simultaneousAcceptancesCannotExceedCapacityOrCreateTwoMemberships() throws Exception {
         var first = invite("admin@example.com", "alice@example.com");
         var second = invite("admin@example.com", "bob@example.com");
-        jdbc.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=2");
+        databaseQueries.update("UPDATE WORKSPACE SET MAX_ACTIVE_ACCOUNTS=2");
         var outcomes = compete(first, second);
         assertThat(outcomes).containsExactlyInAnyOrder("ACCEPTED", "ACCOUNT_LIMIT");
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT COUNT(*) FROM ACCOUNT WHERE STATUS='ACTIVE'",
                                 Integer.class))
                 .isEqualTo(2);
@@ -254,7 +256,7 @@ class InvitationAcceptanceIntegrationTests {
         assertThat(compete(first, second))
                 .containsExactlyInAnyOrder("ACCEPTED", "SIGN_IN_REQUIRED");
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT COUNT(*) FROM ACCOUNT WHERE EMAIL='alice@example.com'",
                                 Integer.class))
                 .isEqualTo(1);
@@ -371,7 +373,7 @@ class InvitationAcceptanceIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("READY"));
         assertThat(session.isInvalid()).isFalse();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM REFRESH_SESSION", Integer.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM REFRESH_SESSION", Integer.class))
                 .isEqualTo(1);
         assertThat(identity.current("admin@example.com").accessRole()).isEqualTo("OWNER");
         assertThat(identity.credentials("alice@example.com")).isNull();
@@ -407,7 +409,7 @@ class InvitationAcceptanceIntegrationTests {
             throws Exception {
         identity.register(new RegistrationRequest("Alice", "alice@example.com", "Oldpassword!"));
         var accountId =
-                jdbc.queryForObject(
+                databaseQueries.queryForObject(
                         "SELECT ID FROM ACCOUNT WHERE EMAIL='alice@example.com'", Long.class);
         worker.runOnce();
         var token = fake.latest("alice@example.com").token();
@@ -446,7 +448,7 @@ class InvitationAcceptanceIntegrationTests {
                     .isNotEqualTo(verified.get(15, TimeUnit.SECONDS));
         }
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT COUNT(*) FROM ACCOUNT WHERE EMAIL='alice@example.com'",
                                 Integer.class))
                 .isEqualTo(1);
