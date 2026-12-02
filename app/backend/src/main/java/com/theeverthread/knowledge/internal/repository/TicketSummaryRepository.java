@@ -5,62 +5,63 @@ import com.theeverthread.knowledge.internal.service.TicketCursor;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import tools.jackson.databind.json.JsonMapper;
 
-import java.sql.Timestamp;
-import java.util.ArrayList;
 import java.util.List;
 
 @Repository
 @RequiredArgsConstructor
 public class TicketSummaryRepository {
-    private final JdbcTemplate jdbc;
+    private final TicketSummaryQueries queries;
 
-    /** Selects only summary fields and applies tenant/type constraints before the keyset limit. */
-    public List<TicketSummary> browse(
-            Long workspace, Long accountId, String type, TicketCursor cursor, int limit) {
-        var sql =
-                new StringBuilder(
-                        """
-                        SELECT ID, CONTENT::jsonb->>'title' AS TITLE,
-                               LEFT(CONTENT::jsonb->>'capture', 280) AS CAPTURE_PREVIEW,
-                               CONTENT::jsonb->>'template' AS DETAILS_TYPE,
-                               AUTHOR_NAME, CREATED_AT, CLASSIFICATION_STATUS, ATTRIBUTES
-                        FROM KNOWLEDGE_TICKET WHERE
-                        """);
-        var parameters = new ArrayList<Object>();
-        sql.append(" WORKSPACE_ID = ?");
-        parameters.add(workspace);
-        if (!type.isEmpty()) {
-            sql.append(" AND CONTENT::jsonb->>'template' = ?");
-            parameters.add(type);
-        }
-        if (cursor != null) {
-            sql.append(" AND (CREATED_AT, ID) < (?, ?)");
-            parameters.add(Timestamp.from(cursor.createdAt()));
-            parameters.add(cursor.id());
-        }
-        sql.append(" ORDER BY CREATED_AT DESC, ID DESC LIMIT ?");
-        parameters.add(limit);
-        return jdbc.query(
-                sql.toString(),
-                (row, index) ->
-                        new TicketSummary(
-                                row.getObject("ID", Long.class),
-                                row.getString("TITLE"),
-                                row.getString("CAPTURE_PREVIEW"),
-                                row.getString("DETAILS_TYPE"),
-                                row.getString("AUTHOR_NAME"),
-                                row.getTimestamp("CREATED_AT").toInstant(),
-                                row.getString("CLASSIFICATION_STATUS"),
-                                List.of(
-                                        JsonMapper.shared()
-                                                .readValue(
-                                                        row.getString("ATTRIBUTES"),
-                                                        String[].class))),
-                parameters.toArray());
+    @Value("${spring.ai.openai.embedding.model}")
+    private String embeddingModel;
+
+    public record RankedTicket(TicketSummary summary, double relevance) {}
+
+    public record Evidence(Long id, String title, String capture, String details) {}
+
+    public List<TicketSummary> browse(Long workspace, String type, TicketCursor cursor, int limit) {
+        return queries.browse(workspace, type, cursor == null ? null : cursor.createdAt(),
+                        cursor == null ? null : cursor.id(), limit)
+                .stream()
+                .map(row -> summary(row, null))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RankedTicket> search(
+            Long workspace, String query, String vector, String type, TicketCursor cursor, int limit) {
+        configureVectorScan(vector);
+        return queries.search(workspace, query, vector, embeddingModel, type,
+                        cursor == null ? null : cursor.createdAt(),
+                        cursor == null ? null : cursor.id(),
+                        cursor == null ? null : cursor.relevance(), limit)
+                .stream()
+                .map(row -> new RankedTicket(summary(row, row.getMatchPreview()), row.getRelevance()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Evidence> evidence(Long workspace, String question, String vector, int limit) {
+        configureVectorScan(vector);
+        return queries.evidence(workspace, question, vector, embeddingModel, "", limit).stream()
+                .map(row -> new Evidence(row.getId(), row.getTitle(), row.getCapture(), row.getDetails()))
+                .toList();
+    }
+
+    private void configureVectorScan(String vector) {
+        if (!vector.isEmpty()) queries.configureVectorScan();
+    }
+
+    private static TicketSummary summary(TicketSummaryQueries.SummaryRow row, String matchPreview) {
+        return new TicketSummary(
+                row.getId(), row.getTitle(), row.getCapturePreview(), row.getDetailsType(),
+                row.getAuthorName(), row.getCreatedAt(), row.getClassificationStatus(),
+                List.of(JsonMapper.shared().readValue(row.getAttributes(), String[].class)), matchPreview);
     }
 }

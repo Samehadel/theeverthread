@@ -2126,6 +2126,123 @@ figure.knowledge-code {
   letter-spacing: -0.04em;
   margin: 8px 0;
 }
+.knowledge-discovery-mode {
+  display: inline-flex;
+  gap: 4px;
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.knowledge-discovery-mode label {
+  position: relative;
+  cursor: pointer;
+}
+.knowledge-discovery-mode input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.knowledge-discovery-mode span {
+  display: block;
+  min-width: 80px;
+  padding: 7px 16px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--muted);
+}
+.knowledge-discovery-mode input:checked + span {
+  color: var(--accent);
+  background: var(--bg);
+  border-color: var(--line);
+}
+.knowledge-discovery-mode input:focus-visible + span,
+.knowledge-discovery-form :is(input, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.knowledge-discovery-form {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 24px;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.knowledge-discovery-form label {
+  font-weight: 600;
+}
+.knowledge-discovery-form p {
+  margin: 0;
+  color: var(--muted);
+}
+.knowledge-discovery-form :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--bg);
+  font: inherit;
+}
+.knowledge-discovery-form textarea {
+  resize: vertical;
+}
+.knowledge-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.knowledge-discovery-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.knowledge-answer {
+  padding: clamp(16px, 4vw, 30px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.knowledge-answer h2 {
+  margin: 0 0 16px;
+  font-size: 1.4rem;
+}
+.knowledge-answer h3 {
+  margin: 24px 0 8px;
+  font-size: 1rem;
+}
+.knowledge-answer-text {
+  margin: 0;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.knowledge-answer-text code {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: .9em;
+  box-decoration-break: clone;
+}
+.knowledge-answer ul {
+  margin: 0;
+  padding-left: 22px;
+}
+.knowledge-answer li + li {
+  margin-top: 8px;
+}
 .knowledge-filter {
   display: flex;
   flex-wrap: wrap;

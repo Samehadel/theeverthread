@@ -8,6 +8,7 @@ import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,11 +22,12 @@ import java.time.Duration;
 class KnowledgeAiConfiguration {
     @Bean
     KnowledgeAi knowledgeAi(
-            @Lazy ChatClient knowledgeChatClient,
+            @Lazy @Qualifier("knowledgeChatClient") ChatClient knowledgeChatClient,
+            @Lazy @Qualifier("answerChatClient") ChatClient answerChatClient,
             JsonMapper json,
             @Value("${spring.ai.openai.api-key}") String apiKey) {
         requireApiKey(apiKey);
-        return new SpringAiKnowledgeAi(knowledgeChatClient, json);
+        return new SpringAiKnowledgeAi(knowledgeChatClient, answerChatClient, json);
     }
 
     @Bean
@@ -65,6 +67,29 @@ class KnowledgeAiConfiguration {
                 .defaultAdvisors(new SimpleLoggerAdvisor())
                 .defaultAdvisors(advisors -> advisors.param("provider", "openai"))
                 .build();
+    }
+
+    @Bean
+    @Lazy
+    ChatClient answerChatClient(
+            @Lazy ChatModel knowledgeChatModel, ObservationRegistry observationRegistry) {
+        return ChatClient.builder(knowledgeChatModel, observationRegistry, null, null).build();
+    }
+
+    @Bean
+    @Lazy
+    org.springframework.ai.embedding.EmbeddingModel knowledgeEmbeddingModel(
+            @Value("${spring.ai.openai.api-key}") String apiKey,
+            @Value("${spring.ai.openai.base-url:https://api.openai.com/v1}") String baseUrl,
+            @Value("${spring.ai.openai.embedding.model}") String model,
+            @Value("${spring.ai.openai.embedding.dimensions}") int dimensions,
+            @Value("${spring.ai.openai.embedding.timeout}") Duration timeout,
+            ObservationRegistry observationRegistry) {
+        return org.springframework.ai.openai.OpenAiEmbeddingModel.builder()
+                .options(org.springframework.ai.openai.OpenAiEmbeddingOptions.builder()
+                        .apiKey(apiKey).baseUrl(baseUrl).model(model).dimensions(dimensions)
+                        .timeout(timeout).maxRetries(0).build())
+                .observationRegistry(observationRegistry).build();
     }
 
     private void requireApiKey(String apiKey) {

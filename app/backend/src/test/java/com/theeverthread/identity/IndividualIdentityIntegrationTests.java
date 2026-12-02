@@ -43,7 +43,8 @@ import java.util.concurrent.*;
 @AutoConfigureMockMvc
 class IndividualIdentityIntegrationTests {
     @Container
-    static PostgreSQLContainer database = new PostgreSQLContainer("postgres:17.6-alpine");
+    static PostgreSQLContainer database = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName
+            .parse("pgvector/pgvector:0.8.2-pg17-trixie").asCompatibleSubstituteFor("postgres"));
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

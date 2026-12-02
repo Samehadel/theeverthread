@@ -114,6 +114,16 @@ export class SessionRefresh {
   }
 }
 
+function failureCode(response: HttpErrorResponse): string | undefined {
+  if (typeof response.error !== 'string') return response.error?.error?.code;
+  if (!response.headers.get('Content-Type')?.includes('application/json')) return;
+  try {
+    return JSON.parse(response.error)?.error?.code;
+  } catch {
+    return undefined;
+  }
+}
+
 export const sessionRefreshInterceptor: HttpInterceptorFn = (request, next) => {
   if (!request.url.startsWith('/api/') || request.context.get(INTERNAL))
     return next(request);
@@ -135,7 +145,7 @@ export const sessionRefreshInterceptor: HttpInterceptorFn = (request, next) => {
         if (
           error instanceof HttpErrorResponse &&
           error.status === 403 &&
-          error.error?.error?.code === 'CSRF_INVALID'
+          failureCode(error) === 'CSRF_INVALID'
         ) {
           return sessions
             .csrf()
@@ -148,7 +158,7 @@ export const sessionRefreshInterceptor: HttpInterceptorFn = (request, next) => {
           protectedRequest &&
           error instanceof HttpErrorResponse &&
           error.status === 401 &&
-          error.error?.error?.code === 'AUTHENTICATION_REQUIRED'
+          failureCode(error) === 'AUTHENTICATION_REQUIRED'
         ) {
           return sessions.refresh(generation).pipe(
             switchMap((csrf) => {
@@ -190,7 +200,7 @@ export const sessionRefreshInterceptor: HttpInterceptorFn = (request, next) => {
           request.url.startsWith('/api/knowledge') &&
           error instanceof HttpErrorResponse &&
           error.status === 403 &&
-          error.error?.error?.code === 'WORKSPACE_ACCESS_DENIED' &&
+          failureCode(error) === 'WORKSPACE_ACCESS_DENIED' &&
           request.headers.get('X-Workspace-Id') === auth.account()?.workspaceId
         ) {
           auth.requireWorkspaceSelection();

@@ -86,6 +86,39 @@ describe('Workspace knowledge browsing session', () => {
     expect(store.detailsType()).toBe('Coding');
     expect(store.initialized()).toBe(true);
   });
+  it('searches from the first page, preserves the filter, and discards superseded queries', () => {
+    firstPage();
+    store.refresh('Coding', 'kill port');
+    const old = http.expectOne(
+      (request) => request.params.get('q') === 'kill port',
+    );
+    expect(old.request.params.get('detailsType')).toBe('Coding');
+    expect(old.request.params.has('cursor')).toBe(false);
+    expect(store.items()).toEqual([]);
+
+    store.refresh('Coding', 'restart server');
+    expect(old.cancelled).toBe(true);
+    http
+      .expectOne((request) => request.params.get('q') === 'restart server')
+      .flush({ data: { items: [summary], nextCursor: 'ranked' } });
+    store.more();
+    http
+      .expectOne(
+        (request) =>
+          request.params.get('q') === 'restart server' &&
+          request.params.get('cursor') === 'ranked',
+      )
+      .flush({
+        data: { items: [summary, { ...summary, id: 'two' }], nextCursor: null },
+      });
+    expect(store.items().map((item) => item.id)).toEqual(['one', 'two']);
+
+    store.refresh('Coding', '');
+    http
+      .expectOne('/api/knowledge/tickets?detailsType=Coding')
+      .flush({ data: { items: [summary], nextCursor: null } });
+    expect(store.query()).toBe('');
+  });
   it('updates edited summaries and removes tickets that no longer match the active filter', () => {
     firstPage();
     const edited = {
