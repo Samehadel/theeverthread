@@ -136,13 +136,20 @@ paths:
   /api/knowledge/tickets:
     get:
       operationId: browseKnowledgeTickets
-      summary: Browse summaries in the explicitly selected workspace.
+      summary: Browse or search ticket summaries in the active workspace.
       description:
-        Ordered by createdAt DESC then id DESC. Details type is applied before keyset pagination. Classification
-        state never affects inclusion or ordering. No full Details or internal job fields are returned.
+        Browse order is createdAt DESC then id DESC. Search combines keyword matches across the published
+        title, capture, and Details with semantic passage matches when embeddings are available. Full title
+        matches get a ranking boost. Workspace access and Details type are applied before pagination.
       security:
         - SessionCookie: []
       parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+            maxLength: 200
+          description: Search query. Omission or a blank value browses all tickets.
         - in: query
           name: detailsType
           schema:
@@ -167,7 +174,7 @@ paths:
           schema:
             type: string
             maxLength: 1024
-          description: Opaque continuation from the same Details type selection.
+          description: Opaque continuation. Search cursors are scoped to the same workspace, query, and Details type.
       responses:
         "200":
           description: Bounded summaries and an optional continuation cursor.
@@ -197,11 +204,11 @@ paths:
                           - string
                           - "null"
         "400":
-          description: Invalid Details type, page size, malformed cursor, or cursor/type mismatch.
+          description: Invalid search query, Details type, page size, or cursor.
         "401":
           description: Authentication required.
         "403":
-          description: Inactive account or workspace.
+          description: Active membership in the selected workspace required.
     post:
       operationId: createKnowledgeTicket
       summary: Publish a ticket immediately within the active member's workspace.
@@ -246,9 +253,7 @@ paths:
       - name: X-Workspace-Id
         in: header
         required: true
-        description:
-          Explicit active workspace; the server requires active membership and owner role for invitation
-          management.
+        description: Explicit active workspace. Active membership is required.
         schema:
           type: string
           pattern: '^[1-9][0-9]{0,18}$'
@@ -288,6 +293,81 @@ paths:
         schema:
           type: string
           pattern: '^[1-9][0-9]{0,18}$'
+  /api/knowledge/tickets/ask:
+    post:
+      operationId: askWorkspaceKnowledge
+      summary: Ask a question using the active workspace's published knowledge.
+      description: Each question is independent. Answers use retrieved workspace tickets and include source links by ticket ID.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/InvitationCsrf"
+        - in: header
+          name: X-Workspace-Id
+          required: true
+          schema:
+            type: string
+            pattern: '^[1-9][0-9]{0,18}$'
+        - in: header
+          name: X-Ask-Stream
+          description: Set to 1 to request progressive NDJSON answer events.
+          schema:
+            type: string
+            enum: ['1']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+      responses:
+        "200":
+          description: Cited answer, or a null answer and empty sources when evidence is insufficient.
+          content:
+            application/x-ndjson:
+              schema:
+                type: string
+                description: One JSON object per line with a text delta, a final result, or an error.
+            application/json:
+              schema:
+                type: object
+                required: [data, error]
+                properties:
+                  error:
+                    type: "null"
+                  data:
+                    type: object
+                    required: [answer, sources]
+                    properties:
+                      answer:
+                        type: [string, "null"]
+                        maxLength: 8000
+                      sources:
+                        type: array
+                        maxItems: 6
+                        items:
+                          type: object
+                          required: [id, title]
+                          properties:
+                            id:
+                              type: string
+                              pattern: '^[1-9][0-9]{0,18}$'
+                            title:
+                              type: string
+        "400":
+          description: Invalid question or malformed request.
+        "401":
+          description: Authentication required.
+        "403":
+          description: Active workspace membership and valid CSRF token required.
+        "503":
+          description: The answer could not be generated or validated.
   /api/knowledge/tickets/refine:
     post:
       operationId: refineKnowledgeTicket
@@ -1262,6 +1342,10 @@ components:
             - string
             - "null"
           maxLength: 280
+        matchPreview:
+          type: string
+          maxLength: 280
+          description: A plain-text excerpt when search finds a match in Capture or Details.
         detailsType:
           type: string
           enum:

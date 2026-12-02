@@ -36,7 +36,8 @@ import java.util.List;
         })
 class ClassificationEvaluationTests {
     @Container
-    static PostgreSQLContainer database = new PostgreSQLContainer("postgres:17.6-alpine");
+    static PostgreSQLContainer database = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName
+            .parse("pgvector/pgvector:0.8.2-pg17-trixie").asCompatibleSubstituteFor("postgres"));
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -82,7 +83,7 @@ class ClassificationEvaluationTests {
                         .timeout(Duration.ofSeconds(60))
                         .build();
         var client = ChatClient.create(OpenAiChatModel.builder().options(options).build());
-        var candidate = new SpringAiKnowledgeAi(client, json);
+        var candidate = new SpringAiKnowledgeAi(client, client, json);
         var definitions = catalog.definitions();
         var assertions = new SoftAssertions();
         int legacyUnexpected = 0;

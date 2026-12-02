@@ -12,6 +12,19 @@ public interface KnowledgeService {
     TicketPage browse(
             String email, Long workspaceId, String detailsType, Integer limit, String cursor);
 
+    TicketPage search(
+            String email,
+            Long workspaceId,
+            String query,
+            String detailsType,
+            Integer limit,
+            String cursor);
+
+    void streamAsk(String email, Long workspaceId, AskRequest request,
+            java.util.function.Consumer<AskStreamEvent> emit);
+
+    AskView ask(String email, Long workspaceId, AskRequest request);
+
     TicketView update(String email, Long workspaceId, Long id, UpdateTicketRequest request);
 
     TicketView get(String email, Long workspaceId, Long id);

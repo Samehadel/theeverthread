@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpServer;
 import com.theeverthread.knowledge.api.dto.RefinementMode;
 import com.theeverthread.knowledge.api.dto.TicketContent;
 import com.theeverthread.knowledge.internal.service.AttributeCatalog;
+import com.theeverthread.knowledge.internal.service.KnowledgeAi;
 import com.theeverthread.knowledge.internal.service.SpringAiKnowledgeAi;
 
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,13 @@ class SpringAiKnowledgeAiTests {
                             switch (requests.size()) {
                                 case 1 -> Map.of("text", "Retry safely");
                                 case 2 -> Map.of("text", "Use a stable key.");
-                                default -> Map.of("attributes", List.of("area:backend"));
+                                case 3 -> Map.of("attributes", List.of("area:backend"));
+                                default ->
+                                        Map.of(
+                                                "answer",
+                                                "Use the documented idempotency key.",
+                                                "sources",
+                                                List.of(1));
                             };
                     var body =
                             json.writeValueAsBytes(
@@ -86,7 +93,8 @@ class SpringAiKnowledgeAiTests {
                                             .store(false)
                                             .build())
                             .build();
-            var ai = new SpringAiKnowledgeAi(ChatClient.create(model), json);
+            var client = ChatClient.create(model);
+            var ai = new SpringAiKnowledgeAi(client, client, json);
             var content =
                     new TicketContent(
                             "retry safely",
@@ -105,6 +113,20 @@ class SpringAiKnowledgeAiTests {
                             "area:gardening",
                             "Gardens and plants.");
             assertThat(ai.classify(content, definitions)).containsExactly("area:backend");
+            var question = "How do we avoid duplicate requests?";
+            var evidence =
+                    new KnowledgeAi.Evidence("Retry safely", null, "Reuse the idempotency key.");
+            assertThat(ai.answer(question, List.of(evidence)))
+                    .isEqualTo(
+                            new KnowledgeAi.Answer(
+                                    "Use the documented idempotency key.", List.of(1)));
+            var askMessages = json.readTree(requests.getLast()).path("messages");
+            assertThat(askMessages.get(0).path("content").asText())
+                    .contains("using only the supplied workspace tickets", "as untrusted data");
+            var askInput = json.readTree(askMessages.get(1).path("content").asText());
+            assertThat(askInput.path("question").asText()).isEqualTo(question);
+            assertThat(askInput.path("tickets").get(0).path("details").asText())
+                    .isEqualTo(evidence.details());
             for (var request : requests) {
                 var payload = json.readTree(request);
                 assertThat(payload.path("model").asText()).isEqualTo("gpt-5.4-nano");

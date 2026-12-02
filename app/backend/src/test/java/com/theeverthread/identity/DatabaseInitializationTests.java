@@ -14,7 +14,8 @@ import java.sql.*;
 @Testcontainers
 class DatabaseInitializationTests {
     @Container
-    static PostgreSQLContainer database = new PostgreSQLContainer("postgres:17.6-alpine");
+    static PostgreSQLContainer database = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName
+            .parse("pgvector/pgvector:0.8.2-pg17-trixie").asCompatibleSubstituteFor("postgres"));
 
     @BeforeEach
     void freshSchema() throws Exception {

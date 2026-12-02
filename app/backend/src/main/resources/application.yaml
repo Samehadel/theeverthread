@@ -1,4 +1,7 @@
 spring:
+  mvc:
+    async:
+      request-timeout: 55s
   ai:
     openai:
       api-key: ${OPENAI_API_KEY:unconfigured}
@@ -12,6 +15,9 @@ spring:
         store: false
       embedding:
         enabled: false
+        timeout: ${OPENAI_EMBEDDING_TIMEOUT:10s}
+        model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+        dimensions: ${OPENAI_EMBEDDING_DIMENSIONS:512}
   task:
     scheduling:
       pool:
@@ -68,6 +74,9 @@ management:
           include: readinessState,db
 
 theeverthread:
+  knowledge:
+    embeddings:
+      enabled: ${THEEVERTHREAD_KNOWLEDGE_EMBEDDINGS_ENABLED:false}
   oauth:
     linkedin:
       client-id: ${LINKEDIN_CLIENT_ID:}

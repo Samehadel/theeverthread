@@ -1,6 +1,7 @@
 package com.theeverthread.knowledge;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -40,7 +41,8 @@ import java.util.concurrent.*;
 @AutoConfigureMockMvc
 class KnowledgeIntegrationTests {
     @Container
-    static PostgreSQLContainer database = new PostgreSQLContainer("postgres:17.6-alpine");
+    static PostgreSQLContainer database = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName
+            .parse("pgvector/pgvector:0.8.2-pg17-trixie").asCompatibleSubstituteFor("postgres"));
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -63,6 +65,39 @@ class KnowledgeIntegrationTests {
     Clock clock;
     Long workspace;
     Long author;
+
+    @MockitoSpyBean KnowledgeEmbeddings embeddings;
+
+    @Test
+    void semanticSearchAndStreamRetrieveParaphrasesFromTheActiveWorkspace() throws Exception {
+        var local = discoveryTicket("admin@example.com", workspace, "Terminate the listening process",
+                "Knowledge", "Identify the socket owner and stop the process.");
+        var other = discoveryTicket("outsider@example.com", workspaceFor("outsider@example.com"),
+                "Unrelated private note", "Knowledge", "Private material.");
+        var vector = "[1" + ",0".repeat(511) + "]";
+        for (var ticket : List.of(local, other)) {
+            jdbc.update("INSERT INTO KNOWLEDGE_PASSAGE_EMBEDDING VALUES (?, 0, 0, ?, CAST(? AS vector), 'text-embedding-3-small')",
+                    ticket.id(), ticket.content().details().getFirst().text(), vector);
+        }
+        var question = "How do I free up 8080?";
+        doReturn(vector).when(embeddings).query(question);
+        assertThat(knowledge.search("member@example.com", workspace, question, null, 20, null).items())
+                .extracting(TicketSummary::id).containsExactly(local.id());
+        when(ai.stream(eq(question), anyList())).thenReturn(reactor.core.publisher.Flux.just(
+                "1", "\nStop the process.\n", "```java\nString value = \"example\";\n```"));
+
+        var stream = mvc.perform(post("/api/knowledge/tickets/ask").with(user("member@example.com")).with(csrf())
+                        .header("X-Workspace-Id", workspace).header("X-Ask-Stream", "1")
+                        .contentType("application/json").accept("application/x-ndjson")
+                        .content(json.writeValueAsString(new AskRequest(question))))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(stream)).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(containsString("Stop the process")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(containsString("String value")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(containsString("Terminate the listening process")));
+        verify(ai).stream(question, List.of(new KnowledgeAi.Evidence(
+                local.content().title(), null, local.content().details().getFirst().text())));
+    }
 
     @BeforeEach
     void setup() {
@@ -118,6 +153,293 @@ class KnowledgeIntegrationTests {
                 "Updated capture",
                 "Knowledge",
                 List.of(new TicketContent.DetailBlock("paragraph", "Updated details", null, null)));
+    }
+
+    @Test
+    void searchRanksFullTitleMatchesAndPagesOnlyWithinTheSelectedWorkspace() throws Exception {
+        doReturn(Instant.parse("2026-11-26T12:00:00Z")).when(clock).instant();
+        var otherWorkspace = workspaceFor("outsider@example.com");
+        jdbc.update(
+                "INSERT INTO WORKSPACE_MEMBERSHIP (ACCOUNT_ID, WORKSPACE_ID, ROLE) VALUES (?, ?,"
+                    + " 'MEMBER')",
+                author,
+                otherWorkspace);
+        var titleMatch =
+                discoveryTicket(
+                        "admin@example.com",
+                        workspace,
+                        "Kill a busy port",
+                        "Problem",
+                        "Document local cleanup.");
+        var detailsMatch =
+                discoveryTicket(
+                        "member@example.com",
+                        workspace,
+                        "Stop the local server",
+                        "Knowledge",
+                        "To kill a process holding the port, first identify its PID.");
+        var newest =
+                discoveryTicket(
+                        "member@example.com",
+                        workspace,
+                        "Restart local development",
+                        "Knowledge",
+                        "To kill a process holding the port, first identify its PID.");
+        var other =
+                discoveryTicket(
+                        "outsider@example.com",
+                        otherWorkspace,
+                        "Kill a busy port",
+                        "Problem",
+                        "Private other workspace evidence.");
+        discoveryTicket(
+                "member@example.com", workspace, "Forward a port", "Knowledge", "Set a route.");
+
+        mvc.perform(
+                        get("/api/knowledge/tickets")
+                                .with(user("member@example.com"))
+                                .header("X-Workspace-Id", workspace)
+                                .param("q", "how to kill port"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(3))
+                .andExpect(jsonPath("$.data.items[0].id").value(titleMatch.id().toString()))
+                .andExpect(jsonPath("$.data.items[1].id").value(newest.id().toString()))
+                .andExpect(
+                        jsonPath("$.data.items[1].matchPreview")
+                                .value(containsString("kill a process holding the port")));
+
+        var first = knowledge.search("member@example.com", workspace, "kill port", null, 1, null);
+        assertThat(first.items()).extracting(TicketSummary::id).containsExactly(titleMatch.id());
+        var rest =
+                knowledge.search(
+                        "member@example.com", workspace, "kill port", null, 2, first.nextCursor());
+        assertThat(rest.items())
+                .extracting(TicketSummary::id)
+                .containsExactly(newest.id(), detailsMatch.id());
+        assertThat(rest.nextCursor()).isNull();
+        assertThat(
+                        knowledge
+                                .search(
+                                        "member@example.com",
+                                        workspace,
+                                        "kill port",
+                                        "Knowledge",
+                                        20,
+                                        null)
+                                .items())
+                .extracting(TicketSummary::id)
+                .containsExactly(newest.id(), detailsMatch.id());
+        assertThat(
+                        knowledge
+                                .search(
+                                        "member@example.com",
+                                        otherWorkspace,
+                                        "kill port",
+                                        null,
+                                        20,
+                                        null)
+                                .items())
+                .extracting(TicketSummary::id)
+                .containsExactly(other.id());
+        assertThatThrownBy(
+                        () ->
+                                knowledge.search(
+                                        "member@example.com",
+                                        otherWorkspace,
+                                        "kill port",
+                                        null,
+                                        1,
+                                        first.nextCursor()))
+                .hasMessageContaining("Invalid pagination cursor");
+        assertThatThrownBy(
+                        () ->
+                                knowledge.search(
+                                        "member@example.com",
+                                        workspace,
+                                        "restart",
+                                        null,
+                                        1,
+                                        first.nextCursor()))
+                .hasMessageContaining("Invalid pagination cursor");
+        assertThatThrownBy(
+                        () ->
+                                knowledge.search(
+                                        "member@example.com",
+                                        workspace,
+                                        "kill port",
+                                        "Problem",
+                                        1,
+                                        first.nextCursor()))
+                .hasMessageContaining("Invalid pagination cursor");
+        assertThat(knowledge.search("member@example.com", workspace, "?!", null, 1, null).items())
+                .isEmpty();
+
+        mvc.perform(
+                        get("/api/knowledge/tickets")
+                                .with(user("outsider@example.com"))
+                                .header("X-Workspace-Id", workspace)
+                                .param("q", "kill port"))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        get("/api/knowledge/tickets")
+                                .with(user("member@example.com"))
+                                .header("X-Workspace-Id", workspace)
+                                .param("q", "x".repeat(201)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_SEARCH_QUERY"));
+
+        knowledge.update(
+                "member@example.com",
+                workspace,
+                detailsMatch.id(),
+                new UpdateTicketRequest(
+                        detailsMatch.version(), editedContent("Resolution recorded")));
+        assertThat(
+                        knowledge
+                                .search(
+                                        "member@example.com",
+                                        workspace,
+                                        "kill port",
+                                        null,
+                                        20,
+                                        null)
+                                .items())
+                .extracting(TicketSummary::id)
+                .containsExactly(titleMatch.id(), newest.id());
+    }
+
+    @Test
+    void askSendsOnlyLocalWorkspaceEvidenceAndResolvesItsCitationsToTickets() throws Exception {
+        var local =
+                discoveryTicket(
+                        "admin@example.com",
+                        workspace,
+                        "Free a port",
+                        "Knowledge",
+                        "Find the process ID and stop the development server.");
+        discoveryTicket(
+                "outsider@example.com",
+                workspaceFor("outsider@example.com"),
+                "Free a port",
+                "Knowledge",
+                "Private other workspace evidence.");
+        var question = "How did we free the port for this application?";
+        when(ai.answer(eq(question), anyList()))
+                .thenReturn(
+                        new KnowledgeAi.Answer(
+                                "Find the process ID and stop the development server.",
+                                List.of(1)));
+
+        mvc.perform(
+                        post("/api/knowledge/tickets/ask")
+                                .with(user("member@example.com"))
+                                .with(csrf())
+                                .header("X-Workspace-Id", workspace)
+                                .contentType("application/json")
+                                .content(json.writeValueAsString(new AskRequest(question))))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.data.answer")
+                                .value("Find the process ID and stop the development server."))
+                .andExpect(jsonPath("$.data.sources.length()").value(1))
+                .andExpect(jsonPath("$.data.sources[0].id").value(local.id().toString()))
+                .andExpect(jsonPath("$.data.sources[0].title").value("Free a port"));
+        verify(ai)
+                .answer(
+                        question,
+                        List.of(
+                                new KnowledgeAi.Evidence(
+                                        local.content().title(),
+                                        null,
+                                        "Find the process ID and stop the development server.")));
+
+        mvc.perform(
+                        post("/api/knowledge/tickets/ask")
+                                .with(user("outsider@example.com"))
+                                .with(csrf())
+                                .header("X-Workspace-Id", workspace)
+                                .contentType("application/json")
+                                .content(json.writeValueAsString(new AskRequest(question))))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        post("/api/knowledge/tickets/ask")
+                                .with(user("member@example.com"))
+                                .header("X-Workspace-Id", workspace)
+                                .contentType("application/json")
+                                .content(json.writeValueAsString(new AskRequest(question))))
+                .andExpect(status().isForbidden());
+        verifyNoMoreInteractions(ai);
+    }
+
+    @Test
+    void askDoesNotReturnUncitedAnswersAndRejectsUnknownSources() {
+        var irrelevant = new AskRequest("How do we grow tomatoes?");
+        assertThat(knowledge.ask("member@example.com", workspace, irrelevant))
+                .isEqualTo(new AskView(null, List.of()));
+        verifyNoInteractions(ai);
+
+        discoveryTicket(
+                "admin@example.com",
+                workspace,
+                "Plant tomatoes",
+                "Knowledge",
+                "Add a support stake.");
+        when(ai.answer(eq(irrelevant.question()), anyList()))
+                .thenReturn(
+                        new KnowledgeAi.Answer("Unverified text", List.of()),
+                        new KnowledgeAi.Answer("Out of range", List.of(2)));
+        assertThat(knowledge.ask("member@example.com", workspace, irrelevant))
+                .isEqualTo(new AskView(null, List.of()));
+        assertThatThrownBy(() -> knowledge.ask("member@example.com", workspace, irrelevant))
+                .hasMessageContaining("Workspace answers are unavailable");
+    }
+
+    @Test
+    void askRevalidatesMembershipAfterTheModelReturns() throws Exception {
+        discoveryTicket(
+                "admin@example.com",
+                workspace,
+                "Release procedure",
+                "Knowledge",
+                "Use the release job.");
+        when(ai.answer(eq("What is the release procedure?"), anyList()))
+                .thenAnswer(
+                        call -> {
+                            jdbc.update(
+                                    "DELETE FROM WORKSPACE_MEMBERSHIP WHERE ACCOUNT_ID = ? AND"
+                                        + " WORKSPACE_ID = ?",
+                                    author,
+                                    workspace);
+                            return new KnowledgeAi.Answer("Use the release job.", List.of(1));
+                        });
+
+        mvc.perform(
+                        post("/api/knowledge/tickets/ask")
+                                .with(user("member@example.com"))
+                                .with(csrf())
+                                .header("X-Workspace-Id", workspace)
+                                .contentType("application/json")
+                                .content(
+                                        json.writeValueAsString(
+                                                new AskRequest("What is the release procedure?"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("WORKSPACE_ACCESS_DENIED"));
+    }
+
+    private TicketView discoveryTicket(
+            String email, Long workspaceId, String title, String type, String details) {
+        return knowledge.create(
+                email,
+                workspaceId,
+                new CreateTicketRequest(
+                        UUID.randomUUID(),
+                        new TicketContent(
+                                title,
+                                null,
+                                type,
+                                List.of(
+                                        new TicketContent.DetailBlock(
+                                                "paragraph", details, null, null)))));
     }
 
     @Test

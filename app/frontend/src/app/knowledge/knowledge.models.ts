@@ -1,5 +1,10 @@
 export type BlockType =
-  'paragraph' | 'heading' | 'bulletList' | 'orderedList' | 'link' | 'code';
+  | 'paragraph'
+  | 'heading'
+  | 'bulletList'
+  | 'orderedList'
+  | 'link'
+  | 'code';
 export interface DetailBlock {
   type: BlockType;
   text: string;
@@ -117,6 +122,7 @@ export interface TicketSummary {
   id: string;
   title: string;
   capturePreview: string | null;
+  matchPreview?: string;
   detailsType: string;
   authorName: string;
   createdAt: string;
@@ -126,6 +132,10 @@ export interface TicketSummary {
 export interface TicketPageResult {
   items: TicketSummary[];
   nextCursor: string | null;
+}
+export interface AskResult {
+  answer: string | null;
+  sources: { id: string; title: string }[];
 }
 export function attributeLabels(
   ids: string[],

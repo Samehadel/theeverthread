@@ -1,15 +1,36 @@
 package com.theeverthread.knowledge.internal.service;
 
+import com.google.common.hash.Hashing;
 import com.theeverthread.knowledge.api.exception.KnowledgeException;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
 
 /** Versioned pagination context; tenant authorization is always resolved independently. */
-public record TicketCursor(int version, Instant createdAt, Long id, String detailsType) {
-    public static TicketCursor decode(String encoded, String type) {
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public record TicketCursor(
+        int version,
+        Instant createdAt,
+        Long id,
+        String detailsType,
+        Long workspaceId,
+        String queryHash,
+        Double relevance) {
+    public static TicketCursor browse(Instant createdAt, Long id, String type) {
+        return new TicketCursor(2, createdAt, id, type, null, null, null);
+    }
+
+    public static TicketCursor search(
+            Instant createdAt, Long id, String type, Long workspaceId, String query, double rank) {
+        return new TicketCursor(3, createdAt, id, type, workspaceId, hash(query), rank);
+    }
+
+    public static TicketCursor decode(String encoded, String type, Long workspaceId, String query) {
         if (encoded == null) return null;
         try {
             if (encoded.isBlank() || encoded.length() > 1024 || !encoded.matches("[A-Za-z0-9_-]+"))
@@ -17,7 +38,7 @@ public record TicketCursor(int version, Instant createdAt, Long id, String detai
             var cursor =
                     JsonMapper.shared()
                             .readValue(Base64.getUrlDecoder().decode(encoded), TicketCursor.class);
-            if (cursor.version() != 2
+            if (!cursor.matches(workspaceId, query)
                     || cursor.createdAt() == null
                     || cursor.id() == null
                     || cursor.id() <= 0
@@ -29,8 +50,23 @@ public record TicketCursor(int version, Instant createdAt, Long id, String detai
             return cursor;
         } catch (RuntimeException exception) {
             throw new KnowledgeException(
-                    400, "INVALID_CURSOR", "Invalid pagination cursor for this Details type.");
+                    400, "INVALID_CURSOR", "Invalid pagination cursor for this selection.");
         }
+    }
+
+    private boolean matches(Long workspace, String query) {
+        if (query.isEmpty()) return version == 2;
+        return version == 3
+                && workspace.equals(workspaceId)
+                && hash(query).equals(queryHash)
+                && relevance != null
+                && Double.isFinite(relevance)
+                && relevance >= 0
+                && relevance < 3;
+    }
+
+    private static String hash(String query) {
+        return Hashing.sha256().hashString(query, StandardCharsets.UTF_8).toString();
     }
 
     public String encode() {
