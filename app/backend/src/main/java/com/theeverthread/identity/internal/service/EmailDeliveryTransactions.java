@@ -9,11 +9,9 @@ import lombok.RequiredArgsConstructor;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -37,7 +35,6 @@ public class EmailDeliveryTransactions {
     private final AccountRepository accounts;
     private final RegistrationLocks locks;
     private final Clock clock;
-    private final JdbcTemplate jdbc;
 
     public record SubmissionClaim(Long id, int attempt, String payload, Instant validUntil) {}
 
@@ -330,18 +327,6 @@ public class EmailDeliveryTransactions {
         if (safeReason != null && safeReason.length() > 1000) {
             safeReason = safeReason.substring(0, 1000);
         }
-        return jdbc.update(
-                        """
-                        INSERT INTO EMAIL_DELIVERY_EVENT
-                            (EVENT_KEY, EMAIL_ID, KIND, OCCURRED_AT, RECORDED_AT, REASON)
-                        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (EVENT_KEY) DO NOTHING
-                        """,
-                        key,
-                        email.getId(),
-                        kind,
-                        Timestamp.from(occurredAt),
-                        Timestamp.from(clock.instant()),
-                        safeReason)
-                == 1;
+        return emails.recordEvent(key, email.getId(), kind, occurredAt, clock.instant(), safeReason) == 1;
     }
 }

@@ -5,6 +5,7 @@ import com.theeverthread.identity.internal.entity.VerificationEmailEntity;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
@@ -19,4 +20,8 @@ public interface VerificationEmailRepository extends JpaRepository<VerificationE
             order by e.nextAttemptAt, e.accountId
             """)
     List<Long> due(Collection<EmailDeliveryStatus> statuses, Instant now, Pageable page);
+
+    @Modifying
+    @Query("delete from VerificationEmailEntity e where e.accountId = :id")
+    void deleteAbandoned(Long id);
 }

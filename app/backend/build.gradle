@@ -49,3 +49,25 @@ tasks.named('bootJar') {
     archiveFileName = 'app.jar'
     manifest { attributes('Implementation-Version': project.version) }
 }
+
+def verifyJpaDatabaseAccess = tasks.register('verifyJpaDatabaseAccess') {
+    group = 'verification'
+    description = 'Checks that application and test code use JPA for programmatic database access.'
+    def sources = sourceSets.collect { it.allJava }
+    inputs.files(sources)
+    inputs.file(buildFile)
+    doLast {
+        def forbidden = ~/\b(?:java\.sql|javax\.sql|org\.springframework\.jdbc|org\.postgresql\.jdbc|org\.springframework\.data\.jdbc)\.|\b(?:JdbcTemplate|NamedParameterJdbcTemplate|JdbcClient|DriverManager|doWork|doReturningWork)\b/
+        def dependency = ~/['"]org\.springframework(?:\.boot|\.data)?:spring-(?:boot-(?:starter-(?:data-)?)?jdbc|data-jdbc|jdbc)(?=[:'"])/
+        def violations = files(sources, buildFile).files.collectMany { source ->
+            def pattern = source == buildFile ? dependency : forbidden
+            source.readLines().indexed().findAll { index, line -> line =~ pattern }.collect { index, line ->
+                "${project.relativePath(source)}:${index + 1}"
+            }
+        }
+        if (!violations.isEmpty()) {
+            throw new GradleException("Use Spring Data JPA for database access. Direct JDBC usage: ${violations.join(', ')}")
+        }
+    }
+}
+tasks.named('check') { dependsOn verifyJpaDatabaseAccess }

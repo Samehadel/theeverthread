@@ -1,29 +1,11 @@
 package com.theeverthread.identity.internal.repository;
 
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
+import com.theeverthread.identity.internal.entity.AccountEntity;
 
-@Repository
-public class RegistrationLocks {
-    private final JdbcTemplate jdbc;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
 
-    public RegistrationLocks(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
-
-    public void lock(String key) {
-        jdbc.execute(
-                (java.sql.Connection connection) -> {
-                    var statement =
-                            connection.prepareStatement(
-                                    "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))");
-                    statement.setString(1, key);
-                    return statement;
-                },
-                (org.springframework.jdbc.core.PreparedStatementCallback<Void>)
-                        statement -> {
-                            statement.execute();
-                            return null;
-                        });
-    }
+public interface RegistrationLocks extends Repository<AccountEntity, Long> {
+    @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(:key, 0))", nativeQuery = true)
+    Integer lock(String key);
 }

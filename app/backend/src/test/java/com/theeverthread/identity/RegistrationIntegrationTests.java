@@ -7,6 +7,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.theeverthread.JpaTestDatabase;
 import com.theeverthread.identity.api.dto.RegistrationRequest;
 import com.theeverthread.identity.api.exception.IdentityException;
 import com.theeverthread.identity.api.service.IdentityService;
@@ -14,10 +15,10 @@ import com.theeverthread.identity.internal.service.PendingRegistrationCleanup;
 import com.theeverthread.identity.internal.service.*;
 
 import org.junit.jupiter.api.*;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -33,6 +34,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 @Testcontainers
+@Import(JpaTestDatabase.class)
 @SpringBootTest(properties = "theeverthread.registration.delivery.enabled=false")
 @AutoConfigureMockMvc
 class RegistrationIntegrationTests {
@@ -53,7 +55,7 @@ class RegistrationIntegrationTests {
     @Autowired
     PendingRegistrationCleanup cleanup;
     @Autowired
-    JdbcTemplate jdbc;
+    JpaTestDatabase databaseQueries;
     @Autowired
     MockMvc mvc;
     @Autowired
@@ -76,7 +78,7 @@ class RegistrationIntegrationTests {
 
     @BeforeEach
     void setup() {
-        jdbc.execute("TRUNCATE REFRESH_SESSION, VERIFICATION_EMAIL, ACCOUNT, WORKSPACE CASCADE");
+        databaseQueries.execute("TRUNCATE REFRESH_SESSION, VERIFICATION_EMAIL, ACCOUNT, WORKSPACE CASCADE");
         when(clock.instant()).thenReturn(start);
         fake = new TestEmailDelivery(mail, webhook, clock);
     }
@@ -96,12 +98,12 @@ class RegistrationIntegrationTests {
     }
 
     int activeWorkspaces() {
-        return jdbc.queryForObject(
+        return databaseQueries.queryForObject(
                 "SELECT COUNT(*) FROM WORKSPACE WHERE STATUS='ACTIVE'", Integer.class);
     }
 
     int count(String table) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+        return databaseQueries.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
     }
 
     @Test
@@ -116,16 +118,16 @@ class RegistrationIntegrationTests {
                 .andExpect(jsonPath("$.data.email").value("ada@elsewhere.com"));
         assertThat(activeWorkspaces()).isZero();
         assertThat(count("ACCOUNT")).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT STATUS FROM ACCOUNT", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT STATUS FROM ACCOUNT", String.class))
                 .isEqualTo("PENDING");
         assertThat(count("WORKSPACE")).isZero();
-        assertThat(jdbc.queryForObject("SELECT PASSWORD_HASH FROM ACCOUNT", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT PASSWORD_HASH FROM ACCOUNT", String.class))
                 .doesNotContain(password);
-        assertThat(jdbc.queryForObject("SELECT STATUS FROM VERIFICATION_EMAIL", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT STATUS FROM VERIFICATION_EMAIL", String.class))
                 .isEqualTo("PENDING");
         verifyNoInteractions(mail);
         worker.runOnce();
-        assertThat(jdbc.queryForObject("SELECT TOKEN_HASH FROM VERIFICATION_EMAIL", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT TOKEN_HASH FROM VERIFICATION_EMAIL", String.class))
                 .doesNotContain(fake.latest("ada@elsewhere.com").token());
         mvc.perform(
                         post("/api/auth/login")
@@ -332,7 +334,7 @@ class RegistrationIntegrationTests {
         worker.runOnce();
         assertThat(identity.deliveryStatus("ada@example.com").deliveryStatus()).isEqualTo("FAILED");
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT COUNT(*) FROM EMAIL_OUTBOX WHERE"
                                         + " FAILURE_CODE='validation_error'",
                                 Integer.class))
@@ -408,12 +410,12 @@ class RegistrationIntegrationTests {
         register("ada@example.com", "company.com");
         verify("ada@example.com");
         var workspace = identity.current("ada@example.com").workspaceId();
-        jdbc.update("UPDATE WORKSPACE SET STATUS='PENDING'");
+        databaseQueries.update("UPDATE WORKSPACE SET STATUS='PENDING'");
         assertThat(identity.credentials("ada@example.com").active()).isTrue();
         assertThat(identity.current("ada@example.com").workspaces()).isEmpty();
         assertThatThrownBy(() -> identity.current("ada@example.com", workspace))
                 .isInstanceOf(IdentityException.class);
-        jdbc.update("UPDATE ACCOUNT SET STATUS='PENDING'");
+        databaseQueries.update("UPDATE ACCOUNT SET STATUS='PENDING'");
         assertThat(identity.credentials("ada@example.com").active()).isFalse();
     }
 
@@ -422,9 +424,9 @@ class RegistrationIntegrationTests {
         register("ada@example.com", "company.com");
         verify("ada@example.com");
         // A future application version can introduce statuses without altering these columns.
-        assertThat(jdbc.update("UPDATE WORKSPACE SET STATUS='BLOCKED'")).isEqualTo(1);
-        assertThat(jdbc.update("UPDATE ACCOUNT SET STATUS='SUSPENDED'")).isEqualTo(1);
-        assertThat(jdbc.update("UPDATE VERIFICATION_EMAIL SET STATUS='DEFERRED'")).isEqualTo(1);
+        assertThat(databaseQueries.update("UPDATE WORKSPACE SET STATUS='BLOCKED'")).isEqualTo(1);
+        assertThat(databaseQueries.update("UPDATE ACCOUNT SET STATUS='SUSPENDED'")).isEqualTo(1);
+        assertThat(databaseQueries.update("UPDATE VERIFICATION_EMAIL SET STATUS='DEFERRED'")).isEqualTo(1);
     }
 
     @Test
@@ -473,22 +475,22 @@ class RegistrationIntegrationTests {
     void expiredClaimRecoversWithTheOriginalMessageIdAndPayload() {
         var pending = identity.register(request("ada@example.com", "company.com"));
         var delivery =
-                jdbc.queryForObject(
+                databaseQueries.queryForObject(
                         "SELECT PAYLOAD FROM EMAIL_OUTBOX WHERE ID = ?",
                         String.class,
                         pending.emailReference());
-        jdbc.update(
+        databaseQueries.update(
                 """
                 UPDATE EMAIL_OUTBOX SET SUBMISSION_IN_FLIGHT = TRUE, ATTEMPTS = 1,
                     FIRST_ATTEMPT_AT = ?, NEXT_SUBMISSION_AT = ? WHERE ID = ?
                 """,
-                java.sql.Timestamp.from(start),
-                java.sql.Timestamp.from(start.plusSeconds(60)),
+                start,
+                start.plusSeconds(60),
                 pending.emailReference());
         worker.runOnce();
         verifyNoInteractions(mail);
         assertThat(
-                        jdbc.queryForObject(
+                        databaseQueries.queryForObject(
                                 "SELECT PAYLOAD FROM EMAIL_OUTBOX WHERE ID = ?",
                                 String.class,
                                 pending.emailReference()))
@@ -554,7 +556,7 @@ class RegistrationIntegrationTests {
         doReturn(new ResendClient.Accepted(UUID.randomUUID()))
                 .when(mail)
                 .submit(eq(pending.emailReference()), any());
-        jdbc.execute(
+        databaseQueries.execute(
                 """
                 CREATE FUNCTION reject_email_completion() RETURNS TRIGGER AS $$
                 BEGIN
@@ -565,7 +567,7 @@ class RegistrationIntegrationTests {
                 END;
                 $$ LANGUAGE plpgsql
                 """);
-        jdbc.execute(
+        databaseQueries.execute(
                 """
                 CREATE TRIGGER reject_email_completion BEFORE UPDATE ON EMAIL_OUTBOX
                 FOR EACH ROW EXECUTE FUNCTION reject_email_completion()
@@ -577,8 +579,8 @@ class RegistrationIntegrationTests {
             worker.runOnce();
             org.mockito.Mockito.verify(mail, times(1)).submit(eq(pending.emailReference()), any());
         } finally {
-            jdbc.execute("DROP TRIGGER reject_email_completion ON EMAIL_OUTBOX");
-            jdbc.execute("DROP FUNCTION reject_email_completion()");
+            databaseQueries.execute("DROP TRIGGER reject_email_completion ON EMAIL_OUTBOX");
+            databaseQueries.execute("DROP FUNCTION reject_email_completion()");
         }
         when(clock.instant()).thenReturn(start.plusSeconds(60));
         worker.runOnce();
@@ -732,7 +734,7 @@ class RegistrationIntegrationTests {
         assertThat(cookie.getSecure()).isTrue();
         assertThat(cookie.getPath()).isEqualTo("/api/auth");
         assertThat(result.getResponse().getHeader("Set-Cookie")).contains("SameSite=Strict");
-        assertThat(jdbc.queryForObject("SELECT TOKEN_HASH FROM REFRESH_SESSION", String.class))
+        assertThat(databaseQueries.queryForObject("SELECT TOKEN_HASH FROM REFRESH_SESSION", String.class))
                 .doesNotContain(cookie.getValue().substring(cookie.getValue().indexOf('.') + 1));
         return cookie;
     }
@@ -826,7 +828,7 @@ class RegistrationIntegrationTests {
                         .andReturn()
                         .getResponse()
                         .getCookie("THEEVERTHREAD_REFRESH");
-        jdbc.update("UPDATE ACCOUNT SET PASSWORD_HASH = 'changed'");
+        databaseQueries.update("UPDATE ACCOUNT SET PASSWORD_HASH = 'changed'");
         mvc.perform(post("/api/auth/refresh").cookie(newLogin).with(csrf()))
                 .andExpect(status().isUnauthorized());
     }
@@ -835,7 +837,7 @@ class RegistrationIntegrationTests {
     void refreshRechecksWorkspaceStatusAndCurrentRole() throws Exception {
         var cookie = loginRefresh();
         var workspace = identity.current("ada@example.com").workspaceId();
-        jdbc.update("UPDATE WORKSPACE_MEMBERSHIP SET ROLE = 'MEMBER'");
+        databaseQueries.update("UPDATE WORKSPACE_MEMBERSHIP SET ROLE = 'MEMBER'");
         var result =
                 mvc.perform(post("/api/auth/refresh").cookie(cookie).with(csrf()))
                         .andExpect(status().isOk())
@@ -847,7 +849,7 @@ class RegistrationIntegrationTests {
                                 .session((MockHttpSession) result.getRequest().getSession()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("WORKSPACE_ACCESS_DENIED"));
-        jdbc.update("UPDATE WORKSPACE_MEMBERSHIP SET ACTIVE = FALSE");
+        databaseQueries.update("UPDATE WORKSPACE_MEMBERSHIP SET ACTIVE = FALSE");
         assertThatThrownBy(() -> identity.current("ada@example.com", workspace))
                 .isInstanceOf(IdentityException.class);
     }

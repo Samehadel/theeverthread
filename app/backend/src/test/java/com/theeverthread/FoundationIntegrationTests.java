@@ -5,10 +5,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -18,6 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Testcontainers
+@Import(JpaTestDatabase.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class FoundationIntegrationTests {
     @Container
@@ -30,7 +31,7 @@ class FoundationIntegrationTests {
         registry.add("spring.datasource.password", database::getPassword);
     }
     @LocalServerPort int port;
-    @Autowired JdbcTemplate jdbc;
+    @Autowired JpaTestDatabase databaseQueries;
     @Autowired JsonMapper mapper;
     final HttpClient client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(3)).build();
 
@@ -45,7 +46,7 @@ class FoundationIntegrationTests {
         var body = mapper.readTree(response.body());
         assertThat(body.path("data").path("status").asText()).isEqualTo("UP");
         assertThat(body.path("error").isNull()).isTrue();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM DATABASECHANGELOG WHERE ID = '20260922-001-baseline'", Integer.class)).isEqualTo(1);
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM DATABASECHANGELOG WHERE ID = '20260922-001-baseline'", Integer.class)).isEqualTo(1);
     }
 
     @Test

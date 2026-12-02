@@ -19,4 +19,8 @@ public interface AccountRepository extends JpaRepository<AccountEntity, Long> {
                 + " com.theeverthread.identity.internal.entity.AccountStatus.PENDING and"
                 + " a.updatedAt < :cutoff order by a.updatedAt")
     List<String> abandonedEmails(Instant cutoff, Pageable page);
+
+    @Modifying
+    @Query("delete from AccountEntity a where a.id = :id")
+    void deleteAbandoned(Long id);
 }
