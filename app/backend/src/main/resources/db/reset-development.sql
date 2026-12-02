@@ -5,6 +5,7 @@ BEGIN;
 SET LOCAL lock_timeout = '10s';
 
 -- Drop dependent tables before the accounts/workspaces they reference.
+DROP TABLE IF EXISTS public.knowledge_passage_embedding;
 DROP TABLE IF EXISTS public.knowledge_ticket;
 DROP TABLE IF EXISTS public.knowledge_attribute;
 ALTER TABLE IF EXISTS public.verification_email DROP COLUMN IF EXISTS latest_email_id;
@@ -22,6 +23,7 @@ DROP TABLE IF EXISTS public.workspace;
 DROP TABLE IF EXISTS public.organization;
 
 -- Dropping tables removes their triggers, indexes and owned identity sequences.
+DROP FUNCTION IF EXISTS public.knowledge_embedding_similarity(real[], real[]);
 DROP FUNCTION IF EXISTS public.preserve_workspace_ticket();
 DROP FUNCTION IF EXISTS public.preserve_personal_ticket();
 DROP FUNCTION IF EXISTS public.preserve_individual_account();

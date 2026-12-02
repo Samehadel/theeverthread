@@ -42,7 +42,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 @AutoConfigureMockMvc
 class ResendDeliveryIntegrationTests {
     @Container
-    static PostgreSQLContainer database = new PostgreSQLContainer("postgres:17.6-alpine");
+    static PostgreSQLContainer database = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName
+            .parse("pgvector/pgvector:0.8.2-pg17-trixie").asCompatibleSubstituteFor("postgres"));
 
     private static final Instant START = Instant.parse("2026-11-21T12:00:00Z");
     private static final String RECIPIENT = "resend-contract@example.com";

@@ -18,11 +18,17 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class KnowledgeServiceImpl implements KnowledgeService {
+    private static final int MAX_SEARCH_LENGTH = 200;
+    private static final int MAX_QUESTION_LENGTH = 1000;
+    private static final int MAX_ANSWER_LENGTH = 8000;
+    private static final int MAX_EVIDENCE_TICKETS = 6;
+
     private final IdentityService identity;
     private final TicketRepository tickets;
     private final TicketMapper mapper;
@@ -31,6 +37,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
     private final JsonMapper json;
     private final Clock clock;
     private final KnowledgeAi ai;
+    private final KnowledgeEmbeddings embeddings;
     private final AttributeCatalog catalog;
 
     @Override
@@ -158,21 +165,180 @@ public class KnowledgeServiceImpl implements KnowledgeService {
             String detailsType,
             Integer limit,
             String encodedCursor) {
+        return search(email, workspaceId, null, detailsType, limit, encodedCursor);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TicketPage search(
+            String email,
+            Long workspaceId,
+            String query,
+            String detailsType,
+            Integer limit,
+            String encodedCursor) {
         var account = identity.current(email, workspaceId);
+        var terms = query == null ? "" : query.strip();
+        if (terms.length() > MAX_SEARCH_LENGTH || terms.indexOf('\0') >= 0) {
+            throw new KnowledgeException(
+                    400,
+                    "INVALID_SEARCH_QUERY",
+                    "Search terms must be at most 200 characters and contain valid text.");
+        }
         var type = detailsType == null ? "" : detailsType;
         if (detailsType != null && !TicketRules.TEMPLATES.contains(type))
             TicketRules.invalid("Choose a supported Details type.");
         if (limit != null && limit < 1) TicketRules.invalid("Page size must be positive.");
         int size = limit == null ? 20 : Math.min(limit, 50);
-        var cursor = TicketCursor.decode(encodedCursor, type);
-        var rows = summaries.browse(account.workspaceId(), account.id(), type, cursor, size + 1);
+        var cursor = TicketCursor.decode(encodedCursor, type, account.workspaceId(), terms);
+        if (!terms.isEmpty()) return rankedPage(account.workspaceId(), terms, type, cursor, size);
+        var rows = summaries.browse(account.workspaceId(), type, cursor, size + 1);
         var items = rows.stream().limit(size).toList();
         String next = null;
         if (rows.size() > size) {
             var last = items.getLast();
-            next = new TicketCursor(2, last.createdAt(), last.id(), type).encode();
+            next = TicketCursor.browse(last.createdAt(), last.id(), type).encode();
         }
         return new TicketPage(items, next);
+    }
+
+    private TicketPage rankedPage(
+            Long workspaceId, String terms, String type, TicketCursor cursor, int size) {
+        var rows = summaries.search(workspaceId, terms, embeddings.query(terms), type, cursor, size + 1);
+        var items =
+                rows.stream()
+                        .limit(size)
+                        .map(TicketSummaryRepository.RankedTicket::summary)
+                        .toList();
+        String next = null;
+        if (rows.size() > size) {
+            var last = items.getLast();
+            next =
+                    TicketCursor.search(
+                                    last.createdAt(),
+                                    last.id(),
+                                    type,
+                                    workspaceId,
+                                    terms,
+                                    rows.get(size - 1).relevance())
+                            .encode();
+        }
+        return new TicketPage(items, next);
+    }
+
+    @Override
+    public AskView ask(String email, Long workspaceId, AskRequest request) {
+        var account = identity.current(email, workspaceId);
+        var question =
+                request == null || request.question() == null ? "" : request.question().strip();
+        if (!TicketRules.meaningful(question)
+                || question.length() > MAX_QUESTION_LENGTH
+                || question.indexOf('\0') >= 0) {
+            throw new KnowledgeException(
+                    400, "INVALID_QUESTION", "Enter a question of at most 1000 characters.");
+        }
+        var tickets = summaries.evidence(account.workspaceId(), question, embeddings.query(question), MAX_EVIDENCE_TICKETS);
+        if (tickets.isEmpty()) return new AskView(null, List.of());
+        var evidence =
+                tickets.stream()
+                        .map(
+                                ticket ->
+                                        new KnowledgeAi.Evidence(
+                                                ticket.title(), ticket.capture(), ticket.details()))
+                        .toList();
+        AskView response;
+        try {
+            response = citedAnswer(ai.answer(question, evidence), tickets);
+        } catch (RuntimeException exception) {
+            throw new KnowledgeException(
+                    503,
+                    "ASK_UNAVAILABLE",
+                    "Workspace answers are unavailable right now. Try again.");
+        }
+        identity.current(email, workspaceId);
+        return response;
+    }
+
+    @Override
+    public void streamAsk(String email, Long workspaceId, AskRequest request,
+            java.util.function.Consumer<AskStreamEvent> emit) {
+        var account = identity.current(email, workspaceId);
+        var question = request == null || request.question() == null ? "" : request.question().strip();
+        if (!TicketRules.meaningful(question) || question.length() > MAX_QUESTION_LENGTH
+                || question.indexOf(0) >= 0) {
+            throw new KnowledgeException(400, "INVALID_QUESTION", "Enter a question of at most 1000 characters.");
+        }
+        var tickets = summaries.evidence(account.workspaceId(), question, embeddings.query(question), MAX_EVIDENCE_TICKETS);
+        if (tickets.isEmpty()) {
+            emit.accept(new AskStreamEvent(null, new AskView(null, List.of()), null));
+            return;
+        }
+        var evidence = tickets.stream()
+                .map(ticket -> new KnowledgeAi.Evidence(ticket.title(), ticket.capture(), ticket.details()))
+                .toList();
+        var header = new StringBuilder();
+        var answer = new StringBuilder();
+        List<Integer> sources = null;
+        var chunks = ai.stream(question, evidence)
+                .timeout(java.time.Duration.ofSeconds(45))
+                .bufferTimeout(24, java.time.Duration.ofMillis(90))
+                .map(parts -> String.join("", parts)).toStream();
+        long nextAccessCheck = 0;
+        try (chunks) {
+            var iterator = chunks.iterator();
+            while (iterator.hasNext()) {
+                var text = iterator.next();
+                if (sources == null) {
+                    header.append(text);
+                    int newline = header.indexOf("\n");
+                    if (newline < 0 && header.length() <= 64) continue;
+                    if (newline < 0 || newline > 64) throw new IllegalArgumentException("Invalid citation header");
+                    var indexes = header.substring(0, newline).strip();
+                    if ("0".equals(indexes)) break;
+                    sources = java.util.Arrays.stream(indexes.split(","))
+                            .map(String::strip).map(Integer::parseInt).toList();
+                    citedAnswer(new KnowledgeAi.Answer("evidence", sources), tickets);
+                    text = header.substring(newline + 1);
+                }
+                if (text.isEmpty()) continue;
+                if (answer.length() + text.length() > MAX_ANSWER_LENGTH)
+                    throw new IllegalArgumentException("Answer exceeded its length limit");
+                long now = System.nanoTime();
+                if (nextAccessCheck == 0 || now - nextAccessCheck >= 0) {
+                    identity.current(email, workspaceId);
+                    nextAccessCheck = now + java.time.Duration.ofSeconds(1).toNanos();
+                }
+                answer.append(text);
+                emit.accept(new AskStreamEvent(text, null, null));
+            }
+        }
+        identity.current(email, workspaceId);
+        emit.accept(new AskStreamEvent(null,
+                citedAnswer(new KnowledgeAi.Answer(answer.toString(), sources == null ? List.of() : sources), tickets),
+                null));
+    }
+
+    private AskView citedAnswer(
+            KnowledgeAi.Answer draft, List<TicketSummaryRepository.Evidence> tickets) {
+        if (draft == null || draft.sources() == null || draft.answer() == null) {
+            throw new IllegalArgumentException("Missing answer data");
+        }
+        if (!TicketRules.meaningful(draft.answer()) || draft.sources().isEmpty()) {
+            return new AskView(null, List.of());
+        }
+        if (draft.answer().length() > MAX_ANSWER_LENGTH
+                || draft.sources().size() > tickets.size()
+                || draft.sources().stream()
+                        .anyMatch(index -> index == null || index < 1 || index > tickets.size())) {
+            throw new IllegalArgumentException("Invalid answer data");
+        }
+        var sources =
+                draft.sources().stream()
+                        .distinct()
+                        .map(index -> tickets.get(index - 1))
+                        .map(ticket -> new AskView.Source(ticket.id(), ticket.title()))
+                        .toList();
+        return new AskView(draft.answer().strip(), sources);
     }
 
     @Override

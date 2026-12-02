@@ -322,6 +322,15 @@ accepts an optional `mode`; omission retains Proofread for older clients. Refine
 uses only the selected field's existing text; blank Capture cannot be refined. Prompts live
 in backend `resources/prompts/knowledge/*.st`. Details are never refinement context.
 The Writing Studio publishes immediately, then classifies in the background.
+
+In **Knowledge**, **Search** ranks tickets in the active workspace by keywords in
+their titles, captures, and details. **Ask** answers a question with links to the
+supporting tickets. Ask sends the question and excerpts from up to six matching
+workspace tickets to the same configured model. Each question runs independently.
+The browser allows 50 seconds for an answer.
+
+Ask streams short answers into the Knowledge page, including quoted passages and syntax-highlighted code. Source links arrive with the final event. Set `THEEVERTHREAD_KNOWLEDGE_EMBEDDINGS_ENABLED=true` in the backend environment to enable hybrid retrieval. The background worker sends published ticket passages to OpenAI, backfills existing tickets, and reuses embeddings for unchanged passages after edits. Search and Ask send their queries to the same embedding model and fall back to keywords when embeddings are unavailable. The database requires pgvector 0.8 or later. The migration converts existing arrays to native 512-dimensional vectors. Legacy rows without a recorded model are refreshed by the worker. Search and Ask use an HNSW index for semantic candidates and filter by workspace, current ticket version, and embedding model.
+
 Set the server-only `OPENAI_API_KEY` for Spring AI ChatClient with OpenAI
 `gpt-5.4-nano`. Startup requires a nonblank API key. After startup, AI suggestions
 are optional; an unavailable provider does not prevent

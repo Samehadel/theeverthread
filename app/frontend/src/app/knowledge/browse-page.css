@@ -1,0 +1,117 @@
+.knowledge-browse {
+  max-width: 1040px;
+}
+
+.knowledge-browse-heading {
+  margin-block: 24px;
+}
+
+.knowledge-browse-heading h1 {
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  letter-spacing: -.04em;
+}
+
+.knowledge-discovery-mode {
+  margin-bottom: 20px;
+}
+
+.knowledge-ask-composer {
+  padding: 24px;
+  gap: 10px;
+  border-radius: 16px;
+}
+
+.knowledge-ask-composer label {
+  font-size: 1.125rem;
+  letter-spacing: -.02em;
+}
+
+.knowledge-ask-composer textarea {
+  min-height: 88px;
+  padding: 14px 16px;
+  line-height: 1.6;
+  border-radius: 10px;
+}
+
+.knowledge-discovery-actions {
+  margin-top: 4px;
+}
+
+.knowledge-answer {
+  margin-top: 20px;
+  padding: 28px;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-answer h2 {
+  margin: 0 0 20px;
+  font-size: 1.125rem;
+  letter-spacing: -.02em;
+}
+
+app-answer-markup {
+  display: block;
+  line-height: 1.8;
+}
+
+.knowledge-answer-sources {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.knowledge-answer-sources h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: .8125rem;
+  font-weight: 500;
+}
+
+.knowledge-answer-sources h3 span {
+  font-size: .75rem;
+}
+
+.knowledge-answer .knowledge-source-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.knowledge-answer .knowledge-source-list li {
+  margin: 0;
+}
+
+.knowledge-source-list a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  height: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-decoration: none;
+  font-size: .875rem;
+}
+
+.knowledge-source-list a:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (max-width: 600px) {
+  .knowledge-ask-composer, .knowledge-answer {
+    padding: 20px 16px;
+  }
+
+  .knowledge-discovery-actions .button {
+    width: 100%;
+  }
+}

@@ -4,11 +4,13 @@ import { AuthStore } from '../core/auth.store';
 import { WorkspaceContext } from '../core/workspace-context';
 import {
   HttpClient,
+  HttpEventType,
   HttpContext,
   HttpErrorResponse,
 } from '@angular/common/http';
-import { map, switchMap, throwError } from 'rxjs';
+import { map, mergeMap, switchMap, throwError } from 'rxjs';
 import {
+  AskResult,
   Ticket,
   TicketPageResult,
   TicketContent,
@@ -23,18 +25,93 @@ export class KnowledgeApi {
   private readonly auth = inject(AuthStore);
   attributes() {
     return this.http
-      .get<{ data: Record<string, string> }>(
-        '/api/knowledge/tickets/attributes',
-      )
+      .get<{
+        data: Record<string, string>;
+      }>('/api/knowledge/tickets/attributes')
       .pipe(map((response) => response.data));
   }
-  browse(detailsType: string, cursor: string | null) {
+  browse(detailsType: string, cursor: string | null, query = '') {
     const params: Record<string, string> = {};
     if (detailsType) params['detailsType'] = detailsType;
     if (cursor) params['cursor'] = cursor;
+    if (query) params['q'] = query;
     return this.http
       .get<{ data: TicketPageResult }>('/api/knowledge/tickets', { params })
       .pipe(map((response) => response.data));
+  }
+  ask(question: string, workspaceId: string) {
+    const accountId = this.auth.account()?.id;
+    return this.http
+      .get<{ data: { token: string; headerName: string } }>('/api/auth/csrf')
+      .pipe(
+        switchMap(({ data }) => {
+          if (
+            this.context.id() !== workspaceId ||
+            this.auth.account()?.id !== accountId
+          )
+            return throwError(() => new HttpErrorResponse({ status: 403 }));
+          let offset = 0;
+          let completed = false;
+          return this.http
+            .post(
+              '/api/knowledge/tickets/ask',
+              { question },
+              {
+                headers: {
+                  [data.headerName]: data.token,
+                  'X-Workspace-Id': workspaceId,
+                  'X-Ask-Stream': '1',
+                  Accept: 'application/x-ndjson',
+                },
+                observe: 'events',
+                responseType: 'text',
+                reportProgress: true,
+              },
+            )
+            .pipe(
+              mergeMap((event) => {
+                const final = event.type === HttpEventType.Response;
+                const body = final
+                  ? (event.body ?? '')
+                  : event.type === HttpEventType.DownloadProgress
+                    ? (event.partialText ?? '')
+                    : '';
+                if (
+                  final &&
+                  offset === 0 &&
+                  event.headers
+                    .get('Content-Type')
+                    ?.includes('application/json')
+                ) {
+                  const result =
+                    typeof body === 'string' ? JSON.parse(body) : body;
+                  return [{ result: result.data as AskResult }];
+                }
+                if (final && typeof body !== 'string')
+                  return [{ result: (body as { data: AskResult }).data }];
+                const events: {
+                  text?: string;
+                  result?: AskResult;
+                  error?: string;
+                }[] = [];
+                for (
+                  let newline = body.indexOf('\n', offset);
+                  newline !== -1;
+                  newline = body.indexOf('\n', offset)
+                ) {
+                  const record = JSON.parse(body.slice(offset, newline));
+                  offset = newline + 1;
+                  if (record.error) throw new HttpErrorResponse({ status: record.status ?? 503 });
+                  if (record.result) completed = true;
+                  events.push(record);
+                }
+                if (final && !completed)
+                  throw new Error('Incomplete answer stream');
+                return events;
+              }),
+            );
+        }),
+      );
   }
   get(id: string, background = false) {
     return this.http

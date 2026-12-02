@@ -22,161 +22,347 @@
         <h1>{{ t("knowledge.browseTitle") }}</h1>
         <p class="text-[var(--muted)]">{{ t("knowledge.browseIntro") }}</p>
       </div>
-      <button
-        appLoadingButton
-        class="button secondary icon-button"
-        [attr.aria-label]="t('knowledge.refresh')"
-        [title]="t('knowledge.refresh')"
-        type="button"
-        (click)="refresh()"
-        [loading]="store.loading()"
-      >
-        <svg
-          class="refresh-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M20 7v5h-5M4 17v-5h5" />
-          <path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17" />
-        </svg>
-      </button>
-    </div>
-    <div class="knowledge-filter">
-      <label for="details-type">{{ t("knowledge.detailsType") }}</label>
-      <select
-        id="details-type"
-        [ngModel]="store.detailsType()"
-        (ngModelChange)="selectType($event)"
-      >
-        <option value="">{{ t("knowledge.allTypes") }}</option>
-        @for (type of templates; track type) {
-          <option [value]="type">{{ t("knowledge.templates." + type) }}</option>
-        }
-      </select>
-      @if (store.detailsType()) {
-        <button class="text-link" type="button" (click)="selectType('')">
-          {{ t("knowledge.clearFilter") }}
-        </button>
-      }
-    </div>
-    @if (store.error()) {
-      <div class="form-alert" role="alert">
-        <p>{{ t("knowledge.browseError") }}</p>
+      @if (store.mode() === "search") {
         <button
           appLoadingButton
-          class="button secondary"
+          class="button secondary icon-button"
+          [attr.aria-label]="t('knowledge.refresh')"
+          [title]="t('knowledge.refresh')"
           type="button"
-          (click)="store.retry()"
+          (click)="refresh()"
           [loading]="store.loading()"
         >
-          {{ t("identity.retry") }}
-        </button>
-      </div>
-    }
-    <ul
-      class="knowledge-list"
-      [attr.aria-label]="t('knowledge.browseTitle')"
-      [attr.aria-busy]="store.loading()"
-    >
-      @for (ticket of store.items(); track ticket.id) {
-        <li class="knowledge-list-row">
-          <span class="knowledge-details-type">{{
-            t("knowledge.templates." + ticket.detailsType)
-          }}</span>
-          <h2>
-            <a [routerLink]="['/knowledge/tickets', ticket.id]">{{
-              ticket.title
-            }}</a>
-          </h2>
-          @if (ticket.capturePreview) {
-            <p class="knowledge-capture-preview">{{ ticket.capturePreview }}</p>
-          }
-          <p class="knowledge-ticket-meta">
-            {{ ticket.authorName }} <span aria-hidden="true">·</span>
-            <time
-              [attr.datetime]="ticket.createdAt"
-              [attr.aria-label]="fullDate(ticket.createdAt)"
-              [title]="fullDate(ticket.createdAt)"
-              >{{ ticket.createdAt | date: "mediumDate" }}</time
-            >
-          </p>
-          <div class="knowledge-summary-attributes">
-            @for (
-              label of labels(ticket.attributes).slice(0, 3);
-              track $index
-            ) {
-              <span class="knowledge-attribute">{{ label }}</span>
-            }
-            @if (labels(ticket.attributes).length > 3) {
-              <span class="knowledge-more">{{
-                t("knowledge.moreAttributes", {
-                  count: labels(ticket.attributes).length - 3,
-                })
-              }}</span>
-            }
-            @if (ticket.classificationStatus !== "COMPLETE") {
-              <span class="knowledge-state">{{
-                t("knowledge.status." + ticket.classificationStatus)
-              }}</span>
-            } @else if (!ticket.attributes.length) {
-              <span class="knowledge-state">{{ t("knowledge.noMatch") }}</span>
-            }
-          </div>
-        </li>
-      }
-    </ul>
-    @if (store.loading()) {
-      <p
-        appLoadingStatus
-        [appearance]="store.items().length ? 'inline' : 'list'"
-      >
-        {{ t("knowledge.browseLoading") }}
-      </p>
-    } @else if (
-      store.initialized() && !store.items().length && !store.error()
-    ) {
-      <div class="knowledge-empty">
-        <p class="eyebrow">{{ t("knowledge.browseTitle") }}</p>
-        <h2>
-          {{
-            t(
-              store.detailsType()
-                ? "knowledge.filteredEmpty"
-                : "knowledge.empty"
-            )
-          }}
-        </h2>
-        @if (store.detailsType()) {
-          <button
-            class="button secondary"
-            type="button"
-            (click)="selectType('')"
+          <svg
+            class="refresh-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
           >
+            <path d="M20 7v5h-5M4 17v-5h5" />
+            <path
+              d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17"
+            />
+          </svg>
+        </button>
+      }
+    </div>
+    <fieldset class="knowledge-discovery-mode">
+      <legend class="sr-only">{{ t("knowledge.discoveryMode") }}</legend>
+      <label>
+        <input
+          type="radio"
+          name="discovery-mode"
+          [checked]="store.mode() === 'search'"
+          (change)="store.setMode('search')"
+        />
+        <span>{{ t("knowledge.search") }}</span>
+      </label>
+      <label>
+        <input
+          type="radio"
+          name="discovery-mode"
+          [checked]="store.mode() === 'ask'"
+          (change)="store.setMode('ask')"
+        />
+        <span>{{ t("knowledge.ask") }}</span>
+      </label>
+    </fieldset>
+    @if (store.mode() === "ask") {
+      <form class="knowledge-discovery-form knowledge-ask-composer" (ngSubmit)="ask()">
+        <label for="knowledge-question">{{ t("knowledge.askLabel") }}</label>
+        <p id="knowledge-question-help">{{ t("knowledge.askHelp") }}</p>
+        <textarea
+          id="knowledge-question"
+          name="question"
+          rows="2"
+          maxlength="1000"
+          aria-describedby="knowledge-question-help"
+          required
+          [placeholder]="t('knowledge.askPlaceholder')"
+          [ngModel]="questionDraft()"
+          (ngModelChange)="questionDraft.set($event)"
+        ></textarea>
+        <div class="knowledge-discovery-actions">
+          <button
+            appLoadingButton
+            class="button"
+            type="submit"
+            [loading]="askStore.loading()"
+            [disabled]="!questionDraft().trim() || !auth.account()?.workspaceId"
+          >
+            {{ t("knowledge.askSubmit") }}
+          </button>
+        </div>
+      </form>
+      @if (
+        askStore.partial() &&
+        askStore.sessionVersion() === auth.sessionVersion()
+      ) {
+        <section class="knowledge-answer" aria-busy="true">
+          <h2>{{ t("knowledge.answerTitle") }}</h2>
+          <app-answer-markup [text]="askStore.partial()" />
+        </section>
+      }
+      @if (askStore.loading()) {
+        <p appLoadingStatus appearance="inline">
+          {{ t("knowledge.askLoading") }}
+        </p>
+      } @else if (askStore.error() || !auth.account()?.workspaceId) {
+        <div class="form-alert" role="alert">
+          @if (askStore.error() === "denied" || !auth.account()?.workspaceId) {
+            <p>{{ t("knowledge.discoveryDenied") }}</p>
+          } @else {
+            <p>{{ t("knowledge.askError") }}</p>
+            <button
+              class="button secondary"
+              type="button"
+              (click)="ask(askStore.question())"
+            >
+              {{ t("identity.retry") }}
+            </button>
+          }
+        </div>
+      } @else if (
+        askStore.sessionVersion() === auth.sessionVersion()
+          ? askStore.result()
+          : null;
+        as result
+      ) {
+        @if (result.answer) {
+          <section
+            class="knowledge-answer"
+            aria-labelledby="workspace-answer-heading"
+          >
+            <h2 id="workspace-answer-heading">
+              {{ t("knowledge.answerTitle") }}
+            </h2>
+            <p class="sr-only" role="status">
+              {{ t("knowledge.answerReady") }}
+            </p>
+            <app-answer-markup [text]="result.answer" />
+            <footer class="knowledge-answer-sources">
+            <h3>{{ t("knowledge.answerSources") }} <span>{{ result.sources.length }}</span></h3>
+            <ul class="knowledge-source-list">
+              @for (source of result.sources; track source.id) {
+                <li>
+                  <a
+                    class="text-link"
+                    [routerLink]="['/knowledge/tickets', source.id]"
+                    ><span>{{ source.title }}</span><span aria-hidden="true">↗</span></a
+                  >
+                </li>
+              }
+            </ul>
+            </footer>
+          </section>
+        } @else {
+          <div class="knowledge-empty" role="status">
+            <h2>{{ t("knowledge.answerEmpty") }}</h2>
+            <p>{{ t("knowledge.answerEmptyHelp") }}</p>
+          </div>
+        }
+      }
+    } @else {
+      <form
+        class="knowledge-discovery-form"
+        role="search"
+        (ngSubmit)="search()"
+      >
+        <label for="knowledge-search">{{ t("knowledge.searchLabel") }}</label>
+        <div class="knowledge-search-row">
+          <input
+            id="knowledge-search"
+            type="search"
+            name="query"
+            maxlength="200"
+            [placeholder]="t('knowledge.searchPlaceholder')"
+            [ngModel]="searchDraft()"
+            (ngModelChange)="searchDraft.set($event)"
+          />
+          <button
+            class="button"
+            type="submit"
+            [disabled]="!auth.account()?.workspaceId"
+          >
+            {{ t("knowledge.search") }}
+          </button>
+        </div>
+        @if (store.query()) {
+          <div class="knowledge-discovery-actions">
+            <button class="text-link" type="button" (click)="search('')">
+              {{ t("knowledge.clearSearch") }}
+            </button>
+          </div>
+        }
+      </form>
+      <div class="knowledge-filter">
+        <label for="details-type">{{ t("knowledge.detailsType") }}</label>
+        <select
+          id="details-type"
+          [ngModel]="store.detailsType()"
+          (ngModelChange)="selectType($event)"
+        >
+          <option value="">{{ t("knowledge.allTypes") }}</option>
+          @for (type of templates; track type) {
+            <option [value]="type">
+              {{ t("knowledge.templates." + type) }}
+            </option>
+          }
+        </select>
+        @if (store.detailsType()) {
+          <button class="text-link" type="button" (click)="selectType('')">
             {{ t("knowledge.clearFilter") }}
           </button>
         }
-        <a class="button" routerLink="/knowledge/new">{{
-          t("knowledge.newCapture")
-        }}</a>
       </div>
-    }
-    @if (store.nextCursor()) {
-      <div class="knowledge-pagination">
-        <button
-          appLoadingButton
-          class="button secondary"
-          type="button"
-          (click)="store.more()"
-          [loading]="store.loading()"
+      @if (store.denied() || !auth.account()?.workspaceId) {
+        <div class="form-alert" role="alert">
+          <p>{{ t("knowledge.discoveryDenied") }}</p>
+        </div>
+      } @else if (store.error()) {
+        <div class="form-alert" role="alert">
+          <p>
+            {{
+              t(
+                store.query()
+                  ? "knowledge.searchError"
+                  : "knowledge.browseError"
+              )
+            }}
+          </p>
+          <button
+            appLoadingButton
+            class="button secondary"
+            type="button"
+            (click)="store.retry()"
+            [loading]="store.loading()"
+          >
+            {{ t("identity.retry") }}
+          </button>
+        </div>
+      }
+      @if (
+        auth.account()?.workspaceId &&
+        store.sessionVersion() === auth.sessionVersion() &&
+        !store.denied()
+      ) {
+        <ul
+          class="knowledge-list"
+          [attr.aria-label]="t('knowledge.browseTitle')"
+          [attr.aria-busy]="store.loading()"
         >
-          {{ t("knowledge.loadMore") }}
-        </button>
-      </div>
+          @for (ticket of store.items(); track ticket.id) {
+            <li class="knowledge-list-row">
+              <span class="knowledge-details-type">{{
+                t("knowledge.templates." + ticket.detailsType)
+              }}</span>
+              <h2>
+                <a [routerLink]="['/knowledge/tickets', ticket.id]">{{
+                  ticket.title
+                }}</a>
+              </h2>
+              @if (ticket.matchPreview || ticket.capturePreview) {
+                <p class="knowledge-capture-preview">
+                  {{ ticket.matchPreview || ticket.capturePreview }}
+                </p>
+              }
+              <p class="knowledge-ticket-meta">
+                {{ ticket.authorName }} <span aria-hidden="true">·</span>
+                <time
+                  [attr.datetime]="ticket.createdAt"
+                  [attr.aria-label]="fullDate(ticket.createdAt)"
+                  [title]="fullDate(ticket.createdAt)"
+                  >{{ ticket.createdAt | date: "mediumDate" }}</time
+                >
+              </p>
+              <div class="knowledge-summary-attributes">
+                @for (
+                  label of labels(ticket.attributes).slice(0, 3);
+                  track $index
+                ) {
+                  <span class="knowledge-attribute">{{ label }}</span>
+                }
+                @if (labels(ticket.attributes).length > 3) {
+                  <span class="knowledge-more">{{
+                    t("knowledge.moreAttributes", {
+                      count: labels(ticket.attributes).length - 3,
+                    })
+                  }}</span>
+                }
+                @if (ticket.classificationStatus !== "COMPLETE") {
+                  <span class="knowledge-state">{{
+                    t("knowledge.status." + ticket.classificationStatus)
+                  }}</span>
+                } @else if (!ticket.attributes.length) {
+                  <span class="knowledge-state">{{
+                    t("knowledge.noMatch")
+                  }}</span>
+                }
+              </div>
+            </li>
+          }
+        </ul>
+        @if (store.loading()) {
+          <p
+            appLoadingStatus
+            [appearance]="store.items().length ? 'inline' : 'list'"
+          >
+            {{
+              t(
+                store.query()
+                  ? "knowledge.searchLoading"
+                  : "knowledge.browseLoading"
+              )
+            }}
+          </p>
+        } @else if (
+          store.initialized() && !store.items().length && !store.error()
+        ) {
+          <div class="knowledge-empty" role="status">
+            <p class="eyebrow">{{ t("knowledge.browseTitle") }}</p>
+            <h2>
+              {{
+                t(
+                  store.query()
+                    ? "knowledge.searchEmpty"
+                    : store.detailsType()
+                      ? "knowledge.filteredEmpty"
+                      : "knowledge.empty"
+                )
+              }}
+            </h2>
+            @if (store.detailsType()) {
+              <button
+                class="button secondary"
+                type="button"
+                (click)="selectType('')"
+              >
+                {{ t("knowledge.clearFilter") }}
+              </button>
+            }
+            <a class="button" routerLink="/knowledge/new">{{
+              t("knowledge.newCapture")
+            }}</a>
+          </div>
+        }
+        @if (store.nextCursor()) {
+          <div class="knowledge-pagination">
+            <button
+              appLoadingButton
+              class="button secondary"
+              type="button"
+              (click)="store.more()"
+              [loading]="store.loading()"
+            >
+              {{ t("knowledge.loadMore") }}
+            </button>
+          </div>
+        }
+      }
     }
   </main>
 </ng-container>

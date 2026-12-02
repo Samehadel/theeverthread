@@ -14,11 +14,14 @@ import { Ticket, TicketSummary } from './knowledge.models';
 
 const initialState = {
   items: [] as TicketSummary[],
+  mode: 'search' as 'search' | 'ask',
+  query: '',
   detailsType: '',
   nextCursor: null as string | null,
   initialized: false,
   loading: false,
   error: false,
+  denied: false,
   scroll: 0,
   sessionVersion: -1,
 };
@@ -31,6 +34,7 @@ export const BrowseStore = signalStore(
     let retryAppend = false;
     function clear() {
       generation++;
+      retryAppend = false;
       patchState(store, {
         ...initialState,
         sessionVersion: auth.sessionVersion(),
@@ -44,11 +48,12 @@ export const BrowseStore = signalStore(
         switchMap((operation) => {
           retryAppend = operation.append;
           const version = auth.sessionVersion();
-          patchState(store, { loading: true, error: false });
+          patchState(store, { loading: true, error: false, denied: false });
           return api
             .browse(
               store.detailsType(),
               operation.append ? store.nextCursor() : null,
+              store.query(),
             )
             .pipe(
               tap((page) => {
@@ -57,10 +62,13 @@ export const BrowseStore = signalStore(
                   version !== auth.sessionVersion()
                 )
                   return;
+                const prior = operation.append ? store.items() : [];
+                const existingIds = new Set(prior.map((item) => item.id));
                 patchState(store, {
-                  items: operation.append
-                    ? [...store.items(), ...page.items]
-                    : page.items,
+                  items: [
+                    ...prior,
+                    ...page.items.filter((item) => !existingIds.has(item.id)),
+                  ],
                   nextCursor: page.nextCursor,
                   initialized: true,
                   loading: false,
@@ -72,20 +80,24 @@ export const BrowseStore = signalStore(
                   version !== auth.sessionVersion()
                 )
                   return EMPTY;
-                if ([401, 403, 404].includes(error.status)) clear();
-                patchState(store, { error: true, loading: false });
+                const denied = [401, 403, 404].includes(error.status);
+                if (denied) clear();
+                patchState(store, { error: true, denied, loading: false });
                 return EMPTY;
               }),
             );
         }),
       ),
     );
-    function refresh(type = store.detailsType()) {
+    function refresh(type?: string, query?: string) {
       ensureSession();
+      type ??= store.detailsType();
+      query ??= store.query();
       generation++;
-      const changed = type !== store.detailsType();
+      const changed = type !== store.detailsType() || query !== store.query();
       patchState(store, {
         detailsType: type,
+        query,
         scroll: 0,
         ...(changed ? { items: [], nextCursor: null, initialized: false } : {}),
       });
@@ -97,13 +109,27 @@ export const BrowseStore = signalStore(
       refresh,
       enter() {
         ensureSession();
-        if (!store.initialized() && !store.loading()) refresh();
+        if (
+          store.mode() === 'search' &&
+          !store.initialized() &&
+          !store.loading()
+        )
+          refresh();
+      },
+      setMode(mode: 'search' | 'ask') {
+        ensureSession();
+        patchState(store, { mode });
+        if (mode === 'search' && !store.initialized() && !store.loading())
+          refresh();
       },
       retry() {
+        ensureSession();
         if (!store.loading()) request({ append: retryAppend, generation });
       },
       more() {
+        ensureSession();
         if (store.loading()) return;
+        if (store.initialized() && !store.nextCursor()) return;
         request({ append: store.initialized(), generation });
       },
       rememberScroll(scroll: number) {
@@ -111,6 +137,8 @@ export const BrowseStore = signalStore(
       },
       updateTicket(ticket: Ticket) {
         ensureSession();
+        // Ranked excerpts and ordering are snapshots of the server's search index.
+        if (store.query()) return;
         patchState(store, {
           items: store
             .items()
