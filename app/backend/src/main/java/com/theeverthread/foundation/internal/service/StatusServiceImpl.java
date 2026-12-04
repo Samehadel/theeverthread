@@ -2,18 +2,20 @@ package com.theeverthread.foundation.internal.service;
 
 import com.theeverthread.foundation.api.dto.StatusView;
 import com.theeverthread.foundation.api.service.StatusService;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.theeverthread.foundation.internal.repository.DatabaseStatusRepository;
+
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 
 @Service
+@RequiredArgsConstructor
 class StatusServiceImpl implements StatusService {
-    private final JdbcTemplate jdbc;
-
-    StatusServiceImpl(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    private final DatabaseStatusRepository database;
 
     @Override
     public StatusView status() {
-        jdbc.queryForObject("SELECT 1", Integer.class);
+        database.checkConnection();
         return new StatusView("UP");
     }
 }

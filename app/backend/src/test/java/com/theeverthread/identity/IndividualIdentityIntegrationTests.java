@@ -7,6 +7,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.theeverthread.JpaTestDatabase;
 import com.theeverthread.identity.api.dto.*;
 import com.theeverthread.identity.api.exception.IdentityException;
 import com.theeverthread.identity.api.service.*;
@@ -16,11 +17,11 @@ import com.theeverthread.knowledge.api.exception.KnowledgeException;
 import com.theeverthread.knowledge.api.service.KnowledgeService;
 
 import org.junit.jupiter.api.*;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -35,6 +36,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 @Testcontainers
+@Import(JpaTestDatabase.class)
 @SpringBootTest(
         properties = {
             "theeverthread.registration.delivery.enabled=false",
@@ -67,7 +69,7 @@ class IndividualIdentityIntegrationTests {
     @Autowired
     PendingRegistrationCleanup cleanup;
     @Autowired
-    JdbcTemplate jdbc;
+    JpaTestDatabase databaseQueries;
     @Autowired
     MockMvc mvc;
     @Autowired
@@ -83,7 +85,7 @@ class IndividualIdentityIntegrationTests {
 
     @BeforeEach
     void setup() {
-        jdbc.execute("TRUNCATE ACCOUNT, WORKSPACE, REFRESH_SESSION CASCADE");
+        databaseQueries.execute("TRUNCATE ACCOUNT, WORKSPACE, REFRESH_SESSION CASCADE");
         when(clock.instant()).thenReturn(now);
         fake = new TestEmailDelivery(mail, webhook, clock);
     }
@@ -128,7 +130,7 @@ class IndividualIdentityIntegrationTests {
     @Test
     void socialOnlyAccountsRejectPasswordLoginWithoutServerErrors() throws Exception {
         activate("person@example.com");
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE ACCOUNT SET PASSWORD_HASH='!oauth:legacy' WHERE"
                         + " EMAIL='person@example.com'");
         mvc.perform(
@@ -149,7 +151,7 @@ class IndividualIdentityIntegrationTests {
     void missingLegacyDefaultIsAssignedOnceWithoutMovingExistingMemberships() throws Exception {
         activate("legacy@example.com");
         var original = identity.current("legacy@example.com");
-        jdbc.update("UPDATE ACCOUNT SET DEFAULT_WORKSPACE_ID=NULL WHERE ID=?", original.id());
+        databaseQueries.update("UPDATE ACCOUNT SET DEFAULT_WORKSPACE_ID=NULL WHERE ID=?", original.id());
         var repaired = identity.current("legacy@example.com");
         assertThat(repaired.defaultWorkspaceId()).isNotNull().isNotEqualTo(original.workspaceId());
         assertThat(repaired.workspaceId()).isEqualTo(repaired.defaultWorkspaceId());
@@ -175,7 +177,7 @@ class IndividualIdentityIntegrationTests {
                                 .content(json.writeValueAsString(request("Person@Example.com"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value("person@example.com"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Long.class)).isZero();
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Long.class)).isZero();
         assertThat(identity.credentials("PERSON@example.com").active()).isFalse();
         code(() -> identity.current("person@example.com"), "ACCESS_DENIED");
         mvc.perform(
@@ -231,7 +233,7 @@ class IndividualIdentityIntegrationTests {
         activate("person@example.com");
         code(() -> identity.register(request("PERSON@example.com")), "EMAIL_IN_USE");
         var account = identity.current("person@example.com");
-        jdbc.update(
+        databaseQueries.update(
                 "INSERT INTO WORKSPACE_MEMBERSHIP(ID, ACCOUNT_ID, WORKSPACE_ID, ROLE) VALUES (?, ?,"
                         + " ?, 'MEMBER')",
                 Long.MAX_VALUE,
@@ -240,7 +242,7 @@ class IndividualIdentityIntegrationTests {
         assertThat(identity.current("person@example.com").workspaces()).hasSize(2);
         assertThatThrownBy(
                         () ->
-                                jdbc.update(
+                                databaseQueries.update(
                                         "UPDATE ACCOUNT SET EMAIL=' Person@example.com ' WHERE"
                                                 + " EMAIL='person@example.com'"))
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -262,8 +264,8 @@ class IndividualIdentityIntegrationTests {
         code(
                 () -> social.authenticate(provider("facebook", "four", null, null)),
                 "PROVIDER_EMAIL_MISSING");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Long.class)).isZero();
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Long.class)).isZero();
     }
 
     @Test
@@ -272,7 +274,7 @@ class IndividualIdentityIntegrationTests {
         activate("other@example.com");
         var provider = provider("linkedin", "one", "person@example.com", true);
         code(() -> social.authenticate(provider), "LINK_REQUIRED");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class)).isZero();
         code(() -> social.link("other@example.com", provider), "LINK_ACCOUNT_MISMATCH");
         var account = social.link("person@example.com", provider);
         assertThat(social.authenticate(provider).id()).isEqualTo(account.id());
@@ -286,7 +288,7 @@ class IndividualIdentityIntegrationTests {
                 "PROVIDER_ALREADY_LINKED");
         assertThatThrownBy(
                         () ->
-                                jdbc.update(
+                                databaseQueries.update(
                                         "INSERT INTO"
                                             + " OAUTH_IDENTITY(ID,ACCOUNT_ID,PROVIDER,SUBJECT_ID)"
                                             + " VALUES (?,?,?,?)",
@@ -331,10 +333,10 @@ class IndividualIdentityIntegrationTests {
             start.countDown();
             for (var future : futures) future.get(15, TimeUnit.SECONDS);
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Long.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM ACCOUNT", Long.class)).isEqualTo(1);
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class))
                 .isLessThanOrEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Long.class)).isZero();
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM WORKSPACE", Long.class)).isZero();
     }
 
     @Test
@@ -429,7 +431,7 @@ class IndividualIdentityIntegrationTests {
                 .isInstanceOf(KnowledgeException.class);
         assertThatThrownBy(
                         () ->
-                                jdbc.update(
+                                databaseQueries.update(
                                         "UPDATE KNOWLEDGE_TICKET SET WORKSPACE_ID=(SELECT ID"
                                                 + " FROM WORKSPACE LIMIT 1) WHERE ID=?",
                                         personal.id()))
@@ -502,7 +504,7 @@ class IndividualIdentityIntegrationTests {
         mvc.perform(post("/api/auth/social/link").session(session).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value("person@example.com"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class))
+        assertThat(databaseQueries.queryForObject("SELECT COUNT(*) FROM OAUTH_IDENTITY", Long.class))
                 .isEqualTo(1);
         mvc.perform(post("/api/auth/social/link").session(session).with(csrf()))
                 .andExpect(status().isUnauthorized());
@@ -537,7 +539,7 @@ class IndividualIdentityIntegrationTests {
                                 .with(user("other@example.com"))
                                 .header("X-Workspace-Id", additional.workspaceId()))
                 .andExpect(status().isForbidden());
-        jdbc.update(
+        databaseQueries.update(
                 "UPDATE WORKSPACE_MEMBERSHIP SET ACTIVE=FALSE WHERE ACCOUNT_ID=? AND"
                         + " WORKSPACE_ID=?",
                 original.id(),
@@ -598,7 +600,7 @@ class IndividualIdentityIntegrationTests {
         activate("other@example.com");
         var shared = workspaceService.create("other@example.com", "Design");
         var person = identity.current("person@example.com");
-        jdbc.update(
+        databaseQueries.update(
                 "INSERT INTO WORKSPACE_MEMBERSHIP(ACCOUNT_ID, WORKSPACE_ID, ROLE, ACTIVE) VALUES"
                     + " (?, ?, 'MEMBER', TRUE)",
                 person.id(),
@@ -662,7 +664,7 @@ class IndividualIdentityIntegrationTests {
     }
 
     Long workspaceFor(String email) {
-        return jdbc.queryForObject(
+        return databaseQueries.queryForObject(
                 "SELECT DEFAULT_WORKSPACE_ID FROM ACCOUNT WHERE EMAIL = ?", Long.class, email);
     }
 }
