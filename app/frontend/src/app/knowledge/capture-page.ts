@@ -9,6 +9,7 @@ import {
   HostListener,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -74,6 +75,7 @@ export class CapturePage {
     details: [emptyBlock('paragraph')],
   });
   readonly manualLabels = signal<string[]>([]);
+  private readonly labelEditor = viewChild(ManualLabelEditor);
   readonly refinementModes = refinementModes;
   readonly refinementFields: readonly RefinementField[] = ['title', 'capture'];
   readonly requestedMode = signal<RefinementMode>('rephrase');
@@ -190,6 +192,7 @@ export class CapturePage {
       (!this.editId || this.initialized()) &&
       !this.editForbidden()
     ) {
+      if (this.labelEditor()?.applyDraft() === false) return;
       if (this.editId) {
         this.store.update({
           id: this.editId,
@@ -210,13 +213,16 @@ export class CapturePage {
   }
   canLeave() {
     return (
-      !this.dirty() ||
+      !this.hasUnsavedChanges() ||
       window.confirm(this.translation.translate('knowledge.leave'))
     );
   }
+  private hasUnsavedChanges() {
+    return this.dirty() || !!this.labelEditor()?.candidate();
+  }
   @HostListener('window:beforeunload', ['$event'])
   beforeUnload(event: BeforeUnloadEvent) {
-    if (this.dirty()) {
+    if (this.hasUnsavedChanges()) {
       event.preventDefault();
       event.returnValue = '';
     }

@@ -13,6 +13,8 @@ import {
   AskResult,
   Ticket,
   TicketPageResult,
+  WorkspaceLabel,
+  WorkspaceLabelColor,
   TicketContent,
   Refinement,
   RefinementField,
@@ -32,13 +34,13 @@ export class KnowledgeApi {
   }
   manualLabels(assigned = false) {
     return this.http
-      .get<{ data: string[] }>('/api/knowledge/tickets/labels', {
+      .get<{ data: WorkspaceLabel[] }>('/api/knowledge/tickets/labels', {
         params: assigned ? { assigned: true } : {},
       })
       .pipe(map((response) => response.data));
   }
-  createWorkspaceLabel(name: string, workspaceId: string) {
-    return this.post<{ name: string }>('/api/knowledge/tickets/labels', { name }, workspaceId);
+  createWorkspaceLabel(name: string, color: WorkspaceLabelColor, workspaceId: string) {
+    return this.post<WorkspaceLabel>('/api/knowledge/tickets/labels', { name, color }, workspaceId);
   }
   browse(detailsType: string, cursor: string | null, query = '', label = '') {
     const params: Record<string, string> = {};

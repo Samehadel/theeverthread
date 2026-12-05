@@ -5,8 +5,8 @@
       {{ t("workspaceSettings.labels.hint", { workspace: workspaceName() }) }}
     </p>
   </div>
-  <div class="workspace-rename-form min-w-0">
-    <form (submit)="add($event)">
+  <div class="flex min-w-0 flex-col gap-3">
+    <form class="workspace-rename-form" (submit)="add($event)">
       <label for="workspace-label-name">{{ t("workspaceSettings.labels.name") }}</label>
       <div class="workspace-rename-controls">
         <input
@@ -23,6 +23,22 @@
           {{ t("workspaceSettings.labels.add") }}
         </button>
       </div>
+      <fieldset class="workspace-label-palette" [disabled]="busy()">
+        <legend>{{ t("workspaceSettings.labels.color") }}</legend>
+        <div class="workspace-label-swatches">
+          @for (choice of colors; track choice) {
+            <input
+              type="radio"
+              name="workspace-label-color"
+              [attr.data-label-color]="choice"
+              [attr.aria-label]="t('workspaceSettings.labels.colors.' + choice)"
+              [title]="t('workspaceSettings.labels.colors.' + choice)"
+              [checked]="color() === choice"
+              (change)="color.set(choice)"
+            />
+          }
+        </div>
+      </fieldset>
     </form>
     @if (message() === "failed") {
       <p class="field-error" role="alert">{{ t("workspaceSettings.labels.failed") }}</p>
@@ -38,10 +54,12 @@
       </p>
     } @else if (catalog.loading()) {
       <p class="form-hint" role="status">{{ t("workspaceSettings.labels.loading") }}</p>
-    } @else if (catalog.names().length) {
-      <ul class="knowledge-manual-labels mt-4" [attr.aria-label]="t('workspaceSettings.labels.title')">
-        @for (label of catalog.names(); track label) {
-          <li class="knowledge-manual-label">{{ label }}</li>
+    } @else if (catalog.labels().length) {
+      <ul class="knowledge-manual-labels" [attr.aria-label]="t('workspaceSettings.labels.title')">
+        @for (label of catalog.labels(); track label.name) {
+          <li class="knowledge-manual-label" [attr.data-label-color]="label.color">
+            {{ label.name }}
+          </li>
         }
       </ul>
     } @else {

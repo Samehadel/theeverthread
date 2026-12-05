@@ -137,7 +137,7 @@ for (const viewport of [
         if (path === '/api/knowledge/tickets/attributes')
           return route.fulfill({ json: { data: catalogLabels } });
         if (path === '/api/knowledge/tickets/labels')
-          return route.fulfill({ json: { data: ['Payment operations'] } });
+          return route.fulfill({ json: { data: [{ name: 'Payment operations', color: 'rose' }] } });
         if (path === '/api/knowledge/tickets') {
           const request = route.request().postDataJSON();
           if (request.content.template === 'Coding') {
@@ -201,10 +201,17 @@ for (const viewport of [
       await page
         .getByRole('textbox', { name: 'Details Required' })
         .fill('Reuse the payment key on every retry.');
-      await page.getByLabel('Existing workspace label').selectOption('Payment operations');
-      await page.getByLabel('Ticket-only label', { exact: true }).fill('Retry playbook');
-      await page.getByLabel('Ticket-only label', { exact: true }).press('Enter');
-      await expect(page.getByText('Retry playbook', { exact: true })).toBeVisible();
+      const labelPicker = page.getByRole('combobox', { name: 'Manual labels' });
+      await labelPicker.click();
+      const reusableLabel = page.getByRole('option', { name: 'Payment operations' });
+      await expect(reusableLabel).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(reusableLabel).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('Enter');
+      await labelPicker.fill('Retry playbook');
+      await labelPicker.press('Enter');
+      await expect(page.getByRole('button', { name: 'Remove label Retry playbook' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Remove label Payment operations' })).toBeVisible();
       await page.getByLabel('Writing template').selectOption('Coding');
       await expect(
         page.getByRole('button', { name: 'Publish ticket', exact: true }),
@@ -346,8 +353,8 @@ for (const viewport of [
       await expect(page.locator('pre')).toContainText('return key;');
       await page.getByRole('link', { name: 'Edit ticket' }).click();
       await page.getByRole('button', { name: 'Remove label Retry playbook' }).click();
-      await page.getByLabel('Ticket-only label', { exact: true }).fill('Handoff');
-      await page.getByRole('button', { name: 'Add label', exact: true }).click();
+      await labelPicker.fill('Handoff');
+      await page.getByRole('option', { name: 'Add “Handoff” to this ticket' }).click();
       await page.getByRole('button', { name: 'Save changes' }).click();
       await expect(page.getByText('Your ticket has been updated.')).toBeVisible();
       await expect(page.getByText('Handoff', { exact: true })).toBeVisible();

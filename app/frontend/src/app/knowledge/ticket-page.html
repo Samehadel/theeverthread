@@ -76,7 +76,7 @@
           <h2 id="ticket-manual-labels">{{ t("knowledge.manualLabels.title") }}</h2>
           <ul class="knowledge-manual-labels">
             @for (label of ticket.manualLabels; track label) {
-              <li class="knowledge-manual-label">{{ label }}</li>
+              <li class="knowledge-manual-label" [attr.data-label-color]="manualCatalog.colorFor(label)">{{ label }}</li>
             }
           </ul>
         </section>

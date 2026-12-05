@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { AuthStore } from '../core/auth.store';
 import { KnowledgeApi } from '../knowledge/knowledge.api';
 import { ManualLabelCatalog } from '../knowledge/manual-label-catalog';
+import { workspaceLabelColors, WorkspaceLabelColor } from '../knowledge/knowledge.models';
 import { normalizeLabelName, validLabelName } from '../knowledge/manual-label-name';
 import { LoadingButton } from '../shared/ui/loading-button';
 
@@ -27,6 +28,11 @@ export class WorkspaceLabelsPanel {
     source: this.auth.sessionVersion,
     computation: (): 'saved' | 'failed' | null => null,
   });
+  readonly colors = workspaceLabelColors;
+  readonly color = linkedSignal({
+    source: this.auth.sessionVersion,
+    computation: (): WorkspaceLabelColor => 'violet',
+  });
   readonly busy = signal(false);
   readonly canAdd = computed(() => !this.busy() && validLabelName(normalizeLabelName(this.draft())));
 
@@ -38,7 +44,9 @@ export class WorkspaceLabelsPanel {
     this.busy.set(true);
     this.message.set(null);
     try {
-      await firstValueFrom(this.api.createWorkspaceLabel(normalizeLabelName(this.draft()), workspaceId));
+      await firstValueFrom(
+        this.api.createWorkspaceLabel(normalizeLabelName(this.draft()), this.color(), workspaceId),
+      );
       if (session === this.auth.sessionVersion()) {
         this.draft.set('');
         this.catalog.reload();

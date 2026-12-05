@@ -8,7 +8,7 @@ import java.util.Map;
 public interface KnowledgeService {
     Map<String, String> attributes(String email, Long workspaceId);
 
-    List<String> manualLabels(String email, Long workspaceId, boolean assigned);
+    List<WorkspaceLabel> manualLabels(String email, Long workspaceId, boolean assigned);
 
     WorkspaceLabel createWorkspaceLabel(String email, Long workspaceId, WorkspaceLabel request);
 

@@ -309,7 +309,7 @@
               @if (ticket.manualLabels.length) {
                 <ul class="knowledge-manual-labels" [attr.aria-label]="t('knowledge.manualLabels.title')">
                   @for (label of ticket.manualLabels; track label) {
-                    <li class="knowledge-manual-label">{{ label }}</li>
+                    <li class="knowledge-manual-label" [attr.data-label-color]="manualCatalog.colorFor(label)">{{ label }}</li>
                   }
                 </ul>
               }

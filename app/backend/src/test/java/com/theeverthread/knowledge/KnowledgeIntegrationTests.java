@@ -91,7 +91,7 @@ class KnowledgeIntegrationTests {
         assertThat(databaseQueries.queryForObject("SELECT count(*) FROM KNOWLEDGE_WORKSPACE_LABEL", Long.class))
                 .isZero();
         assertThat(knowledge.manualLabels(outsider, otherWorkspace, false)).isEmpty();
-        assertThat(knowledge.manualLabels(outsider, otherWorkspace, true)).containsExactly("Private label");
+        assertThat(knowledge.manualLabels(outsider, otherWorkspace, true)).containsExactly(new WorkspaceLabel("Private label"));
         mvc.perform(get("/api/knowledge/tickets/labels").with(user(teammate))
                         .header("X-Workspace-Id", workspace))
                 .andExpect(status().isOk())
@@ -100,7 +100,7 @@ class KnowledgeIntegrationTests {
                         .header("X-Workspace-Id", workspace).param("assigned", "true"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2))
-                .andExpect(jsonPath("$.data[1]").value("ON"));
+                .andExpect(jsonPath("$.data[1].name").value("ON"));
 
         databaseQueries.update("""
                 INSERT INTO KNOWLEDGE_WORKSPACE_LABEL (WORKSPACE_ID, LABEL_KEY, NAME)
@@ -110,12 +110,13 @@ class KnowledgeIntegrationTests {
         mvc.perform(post("/api/knowledge/tickets/labels").with(user(creator)).with(csrf())
                         .header("X-Workspace-Id", workspace)
                         .contentType("application/json")
-                        .content(json.writeValueAsString(new WorkspaceLabel("Release notes"))))
+                        .content(json.writeValueAsString(new WorkspaceLabel("Release notes", "teal"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("Release notes"));
-        assertThat(knowledge.createWorkspaceLabel(teammate, workspace, new WorkspaceLabel("RELEASE NOTES")).name())
-                .isEqualTo("Release notes");
-        assertThat(knowledge.manualLabels(creator, workspace, false)).containsExactly("Release notes");
+                .andExpect(jsonPath("$.data.name").value("Release notes"))
+                .andExpect(jsonPath("$.data.color").value("teal"));
+        assertThat(knowledge.createWorkspaceLabel(teammate, workspace, new WorkspaceLabel("RELEASE NOTES", "rose")))
+                .isEqualTo(new WorkspaceLabel("Release notes", "teal"));
+        assertThat(knowledge.manualLabels(creator, workspace, false)).containsExactly(new WorkspaceLabel("Release notes", "teal"));
         assertThat(knowledge.manualLabels(outsider, otherWorkspace, false)).isEmpty();
         mvc.perform(post("/api/knowledge/tickets/labels").with(user(outsider)).with(csrf())
                         .header("X-Workspace-Id", workspace)
@@ -159,12 +160,13 @@ class KnowledgeIntegrationTests {
                 new UpdateTicketRequest(ticket.version(), ticket.content(), List.of())))
                 .isInstanceOf(KnowledgeException.class);
         var changed = knowledge.update(creator, workspace, ticket.id(),
-                new UpdateTicketRequest(ticket.version(), ticket.content(), List.of("Escalation")));
-        assertThat(changed.manualLabels()).containsExactly("Escalation");
-        assertThat(knowledge.manualLabels(teammate, workspace, false)).containsExactly("Release notes");
-        assertThat(knowledge.manualLabels(teammate, workspace, true)).contains("Escalation");
+                new UpdateTicketRequest(ticket.version(), ticket.content(), List.of("Escalation", "RELEASE NOTES")));
+        assertThat(changed.manualLabels()).containsExactly("Escalation", "RELEASE NOTES");
+        assertThat(knowledge.manualLabels(teammate, workspace, false)).containsExactly(new WorkspaceLabel("Release notes", "teal"));
+        assertThat(knowledge.manualLabels(teammate, workspace, true))
+                .contains(new WorkspaceLabel("Escalation"), new WorkspaceLabel("RELEASE NOTES", "teal"));
         assertThat(changed.version()).isEqualTo(ticket.version() + 1);
-        assertThat(knowledge.create(creator, workspace, request).manualLabels()).containsExactly("Escalation");
+        assertThat(knowledge.create(creator, workspace, request).manualLabels()).containsExactly("Escalation", "RELEASE NOTES");
         assertThatThrownBy(() -> knowledge.create(creator, workspace,
                 new CreateTicketRequest(request.submissionId(), content(), List.of("Escalation"))))
                 .isInstanceOf(KnowledgeException.class);

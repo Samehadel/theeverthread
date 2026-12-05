@@ -11,32 +11,41 @@ import java.util.Optional;
 
 public interface WorkspaceLabelRepository extends Repository<TicketEntity, Long> {
     @Query(value = """
-            SELECT NAME FROM KNOWLEDGE_WORKSPACE_LABEL
+            SELECT NAME, COLOR FROM KNOWLEDGE_WORKSPACE_LABEL
             WHERE WORKSPACE_ID = :workspace AND REUSABLE ORDER BY LABEL_KEY
             """, nativeQuery = true)
-    List<String> names(Long workspace);
+    List<LabelRow> labels(Long workspace);
 
     @Query(value = """
-            SELECT min(LABEL.NAME) FROM KNOWLEDGE_TICKET T
-            CROSS JOIN LATERAL jsonb_array_elements_text(T.MANUAL_LABELS::jsonb) AS LABEL(NAME)
+            SELECT min(ASSIGNMENT.NAME) AS NAME, min(SHARED.COLOR) AS COLOR
+            FROM KNOWLEDGE_TICKET T
+            CROSS JOIN LATERAL jsonb_array_elements_text(T.MANUAL_LABELS::jsonb) AS ASSIGNMENT(NAME)
+            LEFT JOIN KNOWLEDGE_WORKSPACE_LABEL SHARED
+                ON SHARED.WORKSPACE_ID = T.WORKSPACE_ID AND SHARED.REUSABLE
+                AND SHARED.LABEL_KEY = lower(ASSIGNMENT.NAME)
             WHERE T.WORKSPACE_ID = :workspace
-            GROUP BY lower(LABEL.NAME) ORDER BY lower(LABEL.NAME)
+            GROUP BY lower(ASSIGNMENT.NAME) ORDER BY lower(ASSIGNMENT.NAME)
             """, nativeQuery = true)
-    List<String> assignedNames(Long workspace);
+    List<LabelRow> assignedLabels(Long workspace);
 
     @Query(value = """
-            SELECT NAME FROM KNOWLEDGE_WORKSPACE_LABEL
+            SELECT NAME, COLOR FROM KNOWLEDGE_WORKSPACE_LABEL
             WHERE WORKSPACE_ID = :workspace AND LABEL_KEY = :key AND REUSABLE
             """, nativeQuery = true)
-    Optional<String> name(Long workspace, String key);
+    Optional<LabelRow> label(Long workspace, String key);
 
     @Modifying
     @Query(value = """
-            INSERT INTO KNOWLEDGE_WORKSPACE_LABEL AS LABEL (WORKSPACE_ID, LABEL_KEY, NAME, REUSABLE)
-            VALUES (:workspace, :key, :name, TRUE)
+            INSERT INTO KNOWLEDGE_WORKSPACE_LABEL AS LABEL (WORKSPACE_ID, LABEL_KEY, NAME, COLOR, REUSABLE)
+            VALUES (:workspace, :key, :name, :color, TRUE)
             ON CONFLICT (WORKSPACE_ID, LABEL_KEY) DO UPDATE
-                SET NAME = EXCLUDED.NAME, REUSABLE = TRUE
+                SET NAME = EXCLUDED.NAME, COLOR = EXCLUDED.COLOR, REUSABLE = TRUE
                 WHERE NOT LABEL.REUSABLE
             """, nativeQuery = true)
-    void register(Long workspace, String key, String name);
+    void register(Long workspace, String key, String name, String color);
+
+    interface LabelRow {
+        String getName();
+        String getColor();
+    }
 }

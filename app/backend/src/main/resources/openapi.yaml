@@ -164,8 +164,7 @@ paths:
                   data:
                     type: array
                     items:
-                      type: string
-                      maxLength: 60
+                      $ref: "#/components/schemas/WorkspaceLabel"
         "401":
           description: Authentication required.
         "403":
@@ -173,7 +172,7 @@ paths:
     post:
       operationId: createWorkspaceManualLabel
       summary: Add a reusable label to the active workspace.
-      description: Active members can add reusable labels. Names are matched without regard to case.
+      description: Active members can add reusable labels and choose a palette color. Names are matched without regard to case.
       security:
         - SessionCookie: []
       parameters:
@@ -1452,6 +1451,10 @@ components:
           type: string
           minLength: 1
           maxLength: 60
+        color:
+          type: [string, "null"]
+          enum: [violet, blue, teal, green, amber, rose, null]
+          description: Palette color for a reusable label. Defaults to violet when adding a workspace label. Ticket-only labels have a null color.
     ManualLabels:
       type: array
       maxItems: 10

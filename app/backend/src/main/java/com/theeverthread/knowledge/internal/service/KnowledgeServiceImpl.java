@@ -48,7 +48,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<String> manualLabels(String email, Long workspaceId, boolean assigned) {
+    public List<WorkspaceLabel> manualLabels(String email, Long workspaceId, boolean assigned) {
         var account = identity.current(email, workspaceId);
         return labels.names(account.workspaceId(), assigned);
     }
@@ -57,7 +57,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
     @Transactional
     public WorkspaceLabel createWorkspaceLabel(String email, Long workspaceId, WorkspaceLabel request) {
         var account = identity.current(email, workspaceId);
-        return new WorkspaceLabel(labels.register(account.workspaceId(), request == null ? null : request.name()));
+        return labels.register(account.workspaceId(), request);
     }
 
     @Override

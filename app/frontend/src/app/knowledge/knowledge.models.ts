@@ -17,6 +17,13 @@ export interface TicketContent {
   template: string;
   details: DetailBlock[];
 }
+export const workspaceLabelColors = ['violet', 'blue', 'teal', 'green', 'amber', 'rose'] as const;
+export type WorkspaceLabelColor = (typeof workspaceLabelColors)[number];
+export interface WorkspaceLabel {
+  name: string;
+  color: WorkspaceLabelColor | null;
+}
+
 export interface Ticket {
   id: string;
   content: TicketContent;

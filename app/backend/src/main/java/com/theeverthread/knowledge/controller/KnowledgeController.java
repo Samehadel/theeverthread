@@ -79,7 +79,7 @@ public class KnowledgeController {
     }
 
     @GetMapping("/labels")
-    public List<String> manualLabels(
+    public List<WorkspaceLabel> manualLabels(
             Principal principal,
             @RequestHeader("X-Workspace-Id") Long workspaceId,
             @RequestParam(defaultValue = "false") boolean assigned) {

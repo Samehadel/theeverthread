@@ -46,7 +46,7 @@ for (const width of [1440, 390]) {
         return route.fulfill({ json: { data: { 'area:backend': 'Backend' } } });
       }
       if (url.pathname === '/api/knowledge/tickets/labels') {
-        return route.fulfill({ json: { data: ['Local tooling'] } });
+        return route.fulfill({ json: { data: [{ name: 'Local tooling', color: 'teal' }] } });
       }
       if (url.pathname === '/api/knowledge/tickets') {
         const query = url.searchParams.get('q');

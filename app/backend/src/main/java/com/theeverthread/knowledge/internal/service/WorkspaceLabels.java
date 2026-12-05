@@ -1,5 +1,6 @@
 package com.theeverthread.knowledge.internal.service;
 
+import com.theeverthread.knowledge.api.dto.WorkspaceLabel;
 import com.theeverthread.knowledge.internal.repository.WorkspaceLabelRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -10,6 +11,7 @@ import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 @Component
@@ -17,18 +19,26 @@ import java.util.TreeMap;
 class WorkspaceLabels {
     private static final int MAX_LABELS = 10;
     private static final int MAX_LENGTH = 60;
+    private static final Set<String> COLORS = Set.of("violet", "blue", "teal", "green", "amber", "rose");
 
     private final WorkspaceLabelRepository repository;
 
-    List<String> names(Long workspaceId, boolean assigned) {
-        return assigned ? repository.assignedNames(workspaceId) : repository.names(workspaceId);
+    List<WorkspaceLabel> names(Long workspaceId, boolean assigned) {
+        var rows = assigned ? repository.assignedLabels(workspaceId) : repository.labels(workspaceId);
+        return rows.stream().map(WorkspaceLabels::view).toList();
     }
 
-    String register(Long workspaceId, String label) {
-        String name = validate(label);
+    WorkspaceLabel register(Long workspaceId, WorkspaceLabel request) {
+        String name = validate(request == null ? null : request.name());
+        String color = request.color() == null ? "violet" : request.color();
+        if (!COLORS.contains(color)) TicketRules.invalid("Choose a supported label color.");
         String key = key(name);
-        repository.register(workspaceId, key, name);
-        return repository.name(workspaceId, key).orElseThrow();
+        repository.register(workspaceId, key, name, color);
+        return repository.label(workspaceId, key).map(WorkspaceLabels::view).orElseThrow();
+    }
+
+    private static WorkspaceLabel view(WorkspaceLabelRepository.LabelRow row) {
+        return new WorkspaceLabel(row.getName(), row.getColor());
     }
 
     static String filterName(String label) {

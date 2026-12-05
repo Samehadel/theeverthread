@@ -2,6 +2,7 @@ import { computed, inject, Injectable, resource, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthStore } from '../core/auth.store';
 import { KnowledgeApi } from './knowledge.api';
+import { labelKey } from './manual-label-name';
 
 /** Route-scoped catalog. A workspace change discards both the current list and in-flight results. */
 @Injectable()
@@ -24,7 +25,12 @@ export class ManualLabelCatalog {
     },
     loader: ({ params }) => firstValueFrom(this.api.manualLabels(params.assigned)),
   });
-  readonly names = computed(() => this.catalog.hasValue() ? this.catalog.value() : []);
+  readonly labels = computed(() => this.catalog.hasValue() ? this.catalog.value() : []);
+  readonly names = computed(() => this.labels().map((label) => label.name));
+  private readonly colors = computed(() =>
+    new Map(this.labels().map((label) => [labelKey(label.name), label.color])),
+  );
+  readonly colorFor = (name: string) => this.colors().get(labelKey(name)) ?? null;
   readonly loading = this.catalog.isLoading;
   readonly failed = computed(() => this.catalog.status() === 'error');
 
