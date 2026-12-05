@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { ManualLabelCatalog } from './manual-label-catalog';
-
-const labelKey = (name: string) => name.normalize('NFC').trim().toLowerCase();
+import { labelKey, normalizeLabelName, validLabelName } from './manual-label-name';
 
 @Component({
   selector: 'app-manual-label-editor',
   providers: [ManualLabelCatalog],
-  imports: [TranslocoDirective],
+  imports: [RouterLink, TranslocoDirective],
   templateUrl: './manual-label-editor.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -23,19 +23,16 @@ export class ManualLabelEditor {
     const selected = new Set(this.labels().map(labelKey));
     return this.catalog.names().filter((label) => !selected.has(labelKey(label)));
   });
-  readonly candidate = computed(() => this.draft().normalize('NFC').trim());
+  readonly candidate = computed(() => normalizeLabelName(this.draft()));
   readonly canAdd = computed(() => {
     const name = this.candidate();
-    return !this.disabled() && !this.atLimit() && name.length <= 60 &&
-      !!name.replace(/[\s\p{Cf}]/gu, '') && !/\p{Cc}/u.test(name) &&
+    return !this.disabled() && !this.atLimit() && validLabelName(name) &&
       !this.labels().some((label) => labelKey(label) === labelKey(name));
   });
 
   addDraft() {
     if (!this.canAdd()) return;
-    const name = this.candidate();
-    const existing = this.choices().find((label) => labelKey(label) === labelKey(name));
-    this.add(existing ?? name);
+    this.add(this.candidate());
     this.draft.set('');
   }
 

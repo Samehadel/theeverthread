@@ -1,0 +1,51 @@
+<section class="workspace-settings" aria-labelledby="workspace-labels-title" *transloco="let t">
+  <div>
+    <h2 id="workspace-labels-title">{{ t("workspaceSettings.labels.title") }}</h2>
+    <p class="workspace-settings-description">
+      {{ t("workspaceSettings.labels.hint", { workspace: workspaceName() }) }}
+    </p>
+  </div>
+  <div class="workspace-rename-form min-w-0">
+    <form (submit)="add($event)">
+      <label for="workspace-label-name">{{ t("workspaceSettings.labels.name") }}</label>
+      <div class="workspace-rename-controls">
+        <input
+          id="workspace-label-name"
+          #name
+          class="identity-input"
+          maxlength="60"
+          required
+          [value]="draft()"
+          [readOnly]="busy()"
+          (input)="draft.set(name.value)"
+        />
+        <button appLoadingButton class="button" type="submit" [disabled]="!canAdd()" [loading]="busy()">
+          {{ t("workspaceSettings.labels.add") }}
+        </button>
+      </div>
+    </form>
+    @if (message() === "failed") {
+      <p class="field-error" role="alert">{{ t("workspaceSettings.labels.failed") }}</p>
+    } @else if (message() === "saved") {
+      <p class="form-hint" role="status">{{ t("workspaceSettings.labels.saved") }}</p>
+    }
+    @if (catalog.failed()) {
+      <p class="form-hint" role="status">
+        {{ t("knowledge.manualLabels.catalogError") }}
+        <button type="button" class="text-link" (click)="catalog.reload()">
+          {{ t("knowledge.manualLabels.retry") }}
+        </button>
+      </p>
+    } @else if (catalog.loading()) {
+      <p class="form-hint" role="status">{{ t("workspaceSettings.labels.loading") }}</p>
+    } @else if (catalog.names().length) {
+      <ul class="knowledge-manual-labels mt-4" [attr.aria-label]="t('workspaceSettings.labels.title')">
+        @for (label of catalog.names(); track label) {
+          <li class="knowledge-manual-label">{{ label }}</li>
+        }
+      </ul>
+    } @else {
+      <p class="form-hint">{{ t("workspaceSettings.labels.empty") }}</p>
+    }
+  </div>
+</section>

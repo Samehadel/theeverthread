@@ -11,6 +11,7 @@ import { catchError, EMPTY, pipe, switchMap, tap } from 'rxjs';
 import { AuthStore } from '../core/auth.store';
 import { KnowledgeApi } from './knowledge.api';
 import { Ticket, TicketSummary } from './knowledge.models';
+import { labelKey } from './manual-label-name';
 
 const initialState = {
   items: [] as TicketSummary[],
@@ -155,7 +156,9 @@ export const BrowseStore = signalStore(
               (item) =>
                 item.id !== ticket.id ||
                 ((!store.detailsType() || store.detailsType() === ticket.content.template) &&
-                  (!store.label() || ticket.manualLabels?.includes(store.label()))),
+                  (!store.label() || ticket.manualLabels?.some(
+                    (label) => labelKey(label) === labelKey(store.label()),
+                  ))),
             )
             .map((item) =>
               item.id === ticket.id

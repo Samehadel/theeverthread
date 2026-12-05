@@ -80,8 +80,18 @@ public class KnowledgeController {
 
     @GetMapping("/labels")
     public List<String> manualLabels(
-            Principal principal, @RequestHeader("X-Workspace-Id") Long workspaceId) {
-        return knowledge.manualLabels(principal.getName(), workspaceId);
+            Principal principal,
+            @RequestHeader("X-Workspace-Id") Long workspaceId,
+            @RequestParam(defaultValue = "false") boolean assigned) {
+        return knowledge.manualLabels(principal.getName(), workspaceId, assigned);
+    }
+
+    @PostMapping("/labels")
+    public WorkspaceLabel createWorkspaceLabel(
+            Principal principal,
+            @RequestHeader("X-Workspace-Id") Long workspaceId,
+            @RequestBody WorkspaceLabel request) {
+        return knowledge.createWorkspaceLabel(principal.getName(), workspaceId, request);
     }
 
     @GetMapping("/attributes")

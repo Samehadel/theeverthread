@@ -8,19 +8,29 @@ import { KnowledgeApi } from './knowledge.api';
 export class ManualLabelCatalog {
   private readonly auth = inject(AuthStore);
   private readonly api = inject(KnowledgeApi);
+  private readonly assigned = signal(false);
   private readonly revision = signal(0);
   private readonly catalog = resource({
     params: () => {
       const workspaceId = this.auth.account()?.workspaceId;
       return workspaceId
-        ? { workspaceId, session: this.auth.sessionVersion(), revision: this.revision() }
+        ? {
+            workspaceId,
+            session: this.auth.sessionVersion(),
+            revision: this.revision(),
+            assigned: this.assigned(),
+          }
         : undefined;
     },
-    loader: () => firstValueFrom(this.api.manualLabels()),
+    loader: ({ params }) => firstValueFrom(this.api.manualLabels(params.assigned)),
   });
   readonly names = computed(() => this.catalog.hasValue() ? this.catalog.value() : []);
   readonly loading = this.catalog.isLoading;
   readonly failed = computed(() => this.catalog.status() === 'error');
+
+  useAssignedLabels() {
+    this.assigned.set(true);
+  }
 
   reload() {
     this.revision.update((revision) => revision + 1);

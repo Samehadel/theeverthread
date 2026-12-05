@@ -51,6 +51,11 @@
       </div>
     </div>
   </div>
+  <p class="knowledge-hint">
+    <a class="text-link" routerLink="/workspace/settings">
+      {{ t("knowledge.manualLabels.manage") }}
+    </a>
+  </p>
   @if (atLimit()) {
     <p class="knowledge-hint" role="status">{{ t("knowledge.manualLabels.limit") }}</p>
   }

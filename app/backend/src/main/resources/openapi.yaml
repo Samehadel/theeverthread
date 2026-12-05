@@ -136,10 +136,17 @@ paths:
   /api/knowledge/tickets/labels:
     get:
       operationId: listWorkspaceManualLabels
-      summary: List reusable manual labels in the active workspace.
+      summary: List reusable or assigned manual labels in the active workspace.
+      description: Returns reusable labels by default. The search filter requests labels attached to tickets.
       security:
         - SessionCookie: []
       parameters:
+        - in: query
+          name: assigned
+          schema:
+            type: boolean
+            default: false
+          description: List labels currently assigned to tickets, including ticket-only labels.
         - in: header
           name: X-Workspace-Id
           required: true
@@ -159,6 +166,42 @@ paths:
                     items:
                       type: string
                       maxLength: 60
+        "401":
+          description: Authentication required.
+        "403":
+          description: Active membership in the selected workspace required.
+    post:
+      operationId: createWorkspaceManualLabel
+      summary: Add a reusable label to the active workspace.
+      description: Active members can add reusable labels. Names are matched without regard to case.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/InvitationCsrf"
+        - in: header
+          name: X-Workspace-Id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceLabel"
+      responses:
+        "200":
+          description: The reusable workspace label.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/WorkspaceLabel"
+        "400":
+          description: Invalid label name.
         "401":
           description: Authentication required.
         "403":
@@ -251,7 +294,7 @@ paths:
       summary: Publish a ticket immediately within the active member's workspace.
       description:
         The same submission ID, content, and labels safely return the original ticket. A changed payload under
-        the same ID returns 409. New label names are added to the workspace catalog when the ticket is saved.
+        the same ID returns 409. Labels are attached to the ticket. Reusable labels are managed through the workspace label endpoint.
         Classification runs after commit independently.
       security:
         - SessionCookie: []
@@ -1401,6 +1444,14 @@ components:
       in: cookie
       name: JSESSIONID
   schemas:
+    WorkspaceLabel:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
     ManualLabels:
       type: array
       maxItems: 10

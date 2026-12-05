@@ -30,10 +30,15 @@ export class KnowledgeApi {
       }>('/api/knowledge/tickets/attributes')
       .pipe(map((response) => response.data));
   }
-  manualLabels() {
+  manualLabels(assigned = false) {
     return this.http
-      .get<{ data: string[] }>('/api/knowledge/tickets/labels')
+      .get<{ data: string[] }>('/api/knowledge/tickets/labels', {
+        params: assigned ? { assigned: true } : {},
+      })
       .pipe(map((response) => response.data));
+  }
+  createWorkspaceLabel(name: string, workspaceId: string) {
+    return this.post<{ name: string }>('/api/knowledge/tickets/labels', { name }, workspaceId);
   }
   browse(detailsType: string, cursor: string | null, query = '', label = '') {
     const params: Record<string, string> = {};

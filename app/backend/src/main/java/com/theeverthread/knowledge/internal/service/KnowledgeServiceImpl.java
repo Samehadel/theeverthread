@@ -48,9 +48,16 @@ public class KnowledgeServiceImpl implements KnowledgeService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<String> manualLabels(String email, Long workspaceId) {
+    public List<String> manualLabels(String email, Long workspaceId, boolean assigned) {
         var account = identity.current(email, workspaceId);
-        return labels.names(account.workspaceId());
+        return labels.names(account.workspaceId(), assigned);
+    }
+
+    @Override
+    @Transactional
+    public WorkspaceLabel createWorkspaceLabel(String email, Long workspaceId, WorkspaceLabel request) {
+        var account = identity.current(email, workspaceId);
+        return new WorkspaceLabel(labels.register(account.workspaceId(), request == null ? null : request.name()));
     }
 
     @Override
@@ -85,7 +92,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         ticket.setSubmissionId(request.submissionId());
         ticket.setContent(json.writeValueAsString(request.content()));
         ticket.setSubmissionContent(ticket.getContent());
-        ticket.setManualLabels(json.writeValueAsString(labels.resolve(account.workspaceId(), requestedLabels)));
+        ticket.setManualLabels(json.writeValueAsString(requestedLabels.values()));
         ticket.setSubmissionLabels(ticket.getManualLabels());
         ticket.setCreatedAt(clock.instant());
         ticket.setClassificationStatus("PENDING");
@@ -107,8 +114,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         boolean contentChanged = !mapper.content(ticket.getContent()).equals(request.content());
         var requestedLabels = WorkspaceLabels.normalize(request.manualLabels());
         boolean labelsChanged = request.manualLabels() != null
-                && !WorkspaceLabels.normalize(mapper.stringList(ticket.getManualLabels()))
-                        .keySet().equals(requestedLabels.keySet());
+                && !mapper.stringList(ticket.getManualLabels()).equals(List.copyOf(requestedLabels.values()));
         boolean unchanged = !contentChanged && !labelsChanged;
         if (request.version() != ticket.getVersion()) {
             // A lost response can be retried safely without classifying the same content again.
@@ -125,7 +131,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
             return mapper.view(ticket);
         }
         if (labelsChanged) {
-            ticket.setManualLabels(json.writeValueAsString(labels.resolve(account.workspaceId(), requestedLabels)));
+            ticket.setManualLabels(json.writeValueAsString(requestedLabels.values()));
         }
         if (contentChanged) {
             ticket.setContent(json.writeValueAsString(request.content()));
@@ -209,10 +215,10 @@ public class KnowledgeServiceImpl implements KnowledgeService {
             TicketRules.invalid("Choose a supported Details type.");
         if (limit != null && limit < 1) TicketRules.invalid("Page size must be positive.");
         int size = limit == null ? 20 : Math.min(limit, 50);
-        var labelKey = WorkspaceLabels.filterKey(label);
+        var labelName = WorkspaceLabels.filterName(label);
+        var labelKey = labelName == null ? null : WorkspaceLabels.key(labelName);
         var cursor = TicketCursor.decode(encodedCursor, type, account.workspaceId(), terms, labelKey);
-        var labelFilter = labelMatch(account.workspaceId(), labelKey);
-        if (labelKey != null && labelFilter.isEmpty()) return new TicketPage(List.of(), null);
+        var labelFilter = labelMatch(labelName);
         if (!terms.isEmpty()) {
             return rankedPage(account.workspaceId(), terms, type, labelKey, labelFilter, cursor, size);
         }
@@ -227,16 +233,14 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         return new TicketPage(items, next);
     }
 
-    private String labelMatch(Long workspaceId, String key) {
-        if (key == null) return "";
-        var name = labels.find(workspaceId, key);
+    private String labelMatch(String name) {
         return name == null ? "" : json.writeValueAsString(List.of(name));
     }
 
     private TicketPage rankedPage(
             Long workspaceId, String terms, String type, String labelKey, String labelFilter,
             TicketCursor cursor, int size) {
-        var exactLabel = labelMatch(workspaceId, WorkspaceLabels.queryKey(terms));
+        var exactLabel = labelMatch(WorkspaceLabels.queryName(terms));
         var rows = summaries.search(
                 workspaceId, terms, embeddings.query(terms), type, labelFilter, exactLabel, cursor, size + 1);
         var items =
@@ -346,7 +350,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
     }
 
     private List<TicketSummaryRepository.Evidence> retrievalEvidence(Long workspaceId, String question) {
-        var exactLabel = labelMatch(workspaceId, WorkspaceLabels.queryKey(question));
+        var exactLabel = labelMatch(WorkspaceLabels.queryName(question));
         return summaries.evidence(workspaceId, question, embeddings.query(question), exactLabel, MAX_EVIDENCE_TICKETS);
     }
 

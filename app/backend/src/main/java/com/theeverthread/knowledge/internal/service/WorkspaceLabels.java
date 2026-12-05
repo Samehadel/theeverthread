@@ -20,20 +20,24 @@ class WorkspaceLabels {
 
     private final WorkspaceLabelRepository repository;
 
-    List<String> names(Long workspaceId) {
-        return repository.names(workspaceId);
+    List<String> names(Long workspaceId, boolean assigned) {
+        return assigned ? repository.assignedNames(workspaceId) : repository.names(workspaceId);
     }
 
-    String find(Long workspaceId, String key) {
-        return repository.name(workspaceId, key).orElse(null);
+    String register(Long workspaceId, String label) {
+        String name = validate(label);
+        String key = key(name);
+        repository.register(workspaceId, key, name);
+        return repository.name(workspaceId, key).orElseThrow();
     }
 
-    static String filterKey(String label) {
-        return label == null || label.isBlank() ? null : key(validate(label));
+    static String filterName(String label) {
+        return label == null || label.isBlank() ? null : validate(label);
     }
 
-    static String queryKey(String text) {
-        return text.length() > MAX_LENGTH ? null : key(Normalizer.normalize(text, Normalizer.Form.NFC));
+    static String queryName(String text) {
+        String name = Normalizer.normalize(text, Normalizer.Form.NFC);
+        return name.length() > MAX_LENGTH ? null : name;
     }
 
     static Map<String, String> normalize(List<String> labels) {
@@ -47,17 +51,7 @@ class WorkspaceLabels {
         return names;
     }
 
-    List<String> resolve(Long workspaceId, Map<String, String> labels) {
-        // Normalization orders keys so simultaneous submissions register labels in the same order.
-        return labels.entrySet().stream()
-                .map(label -> repository.name(workspaceId, label.getKey()).orElseGet(() -> {
-                    repository.register(workspaceId, label.getKey(), label.getValue());
-                    return repository.name(workspaceId, label.getKey()).orElseThrow();
-                }))
-                .toList();
-    }
-
-    private static String key(String label) {
+    static String key(String label) {
         return label.toLowerCase(Locale.ROOT);
     }
 

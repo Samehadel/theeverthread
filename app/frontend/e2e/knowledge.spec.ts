@@ -202,8 +202,8 @@ for (const viewport of [
         .getByRole('textbox', { name: 'Details Required' })
         .fill('Reuse the payment key on every retry.');
       await page.getByLabel('Existing workspace label').selectOption('Payment operations');
-      await page.getByLabel('New label', { exact: true }).fill('Retry playbook');
-      await page.getByLabel('New label', { exact: true }).press('Enter');
+      await page.getByLabel('Ticket-only label', { exact: true }).fill('Retry playbook');
+      await page.getByLabel('Ticket-only label', { exact: true }).press('Enter');
       await expect(page.getByText('Retry playbook', { exact: true })).toBeVisible();
       await page.getByLabel('Writing template').selectOption('Coding');
       await expect(
@@ -346,7 +346,7 @@ for (const viewport of [
       await expect(page.locator('pre')).toContainText('return key;');
       await page.getByRole('link', { name: 'Edit ticket' }).click();
       await page.getByRole('button', { name: 'Remove label Retry playbook' }).click();
-      await page.getByLabel('New label', { exact: true }).fill('Handoff');
+      await page.getByLabel('Ticket-only label', { exact: true }).fill('Handoff');
       await page.getByRole('button', { name: 'Add label', exact: true }).click();
       await page.getByRole('button', { name: 'Save changes' }).click();
       await expect(page.getByText('Your ticket has been updated.')).toBeVisible();

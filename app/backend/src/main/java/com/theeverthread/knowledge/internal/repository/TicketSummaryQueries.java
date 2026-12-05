@@ -16,9 +16,9 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
                  WITH ORDINALITY AS detail(block, position))
             """;
     String LABEL_FILTER = """
-            (CAST(:label AS text) = '' OR T.MANUAL_LABELS::jsonb @> CAST(NULLIF(:label, '') AS jsonb))
+            (CAST(:label AS text) = '' OR lower(T.MANUAL_LABELS)::jsonb @> CAST(lower(NULLIF(:label, '')) AS jsonb))
             """;
-    String EXACT_LABEL_MATCH = "T.MANUAL_LABELS::jsonb @> CAST(NULLIF(:exactLabel, '') AS jsonb) ";
+    String EXACT_LABEL_MATCH = "lower(T.MANUAL_LABELS)::jsonb @> CAST(lower(NULLIF(:exactLabel, '')) AS jsonb) ";
     String SEMANTIC_CANDIDATES = """
             , NEAREST AS MATERIALIZED (
                 SELECT CANDIDATE.*

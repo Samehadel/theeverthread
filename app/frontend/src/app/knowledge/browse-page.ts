@@ -58,6 +58,7 @@ export class BrowsePage {
   readonly fullDate = fullDate;
   constructor() {
     this.catalog.refresh();
+    this.manualCatalog.useAssignedLabels();
     this.store.enter();
     this.askStore.ensureSession();
     const position = this.store.scroll();

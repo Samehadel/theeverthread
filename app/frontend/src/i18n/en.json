@@ -353,7 +353,8 @@
       "all": "All labels",
       "existing": "Existing workspace label",
       "choose": "Choose a label",
-      "new": "New label",
+      "new": "Ticket-only label",
+      "manage": "Manage reusable labels in Workspace settings",
       "add": "Add label",
       "remove": "Remove label {{label}}",
       "limit": "You can add up to 10 labels.",
@@ -515,6 +516,16 @@
     "linkUnavailable": "Linking is temporarily unavailable. Please retry."
   },
   "workspaceSettings": {
+    "labels": {
+      "title": "Workspace labels",
+      "hint": "Labels added here are available on any ticket in {{workspace}}.",
+      "name": "Workspace label name",
+      "add": "Add workspace label",
+      "empty": "No reusable labels yet.",
+      "loading": "Loading workspace labels…",
+      "saved": "Workspace label saved.",
+      "failed": "The workspace label could not be saved."
+    },
     "title": "Workspaces",
     "intro": "Create a space for each area of your work, and manage the spaces you own.",
     "manage": "Manage workspaces",
