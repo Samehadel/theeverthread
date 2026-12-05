@@ -520,26 +520,39 @@
     },
     "linkUnavailable": "Linking is temporarily unavailable. Please retry."
   },
-  "workspaceSettings": {
-    "labels": {
-      "title": "Workspace labels",
-      "hint": "Labels added here are available on any ticket in {{workspace}}.",
-      "name": "Workspace label name",
-      "color": "Label color",
-      "colors": {
-        "violet": "Violet",
-        "blue": "Blue",
-        "teal": "Teal",
-        "green": "Green",
-        "amber": "Amber",
-        "rose": "Rose"
-      },
-      "add": "Add workspace label",
-      "empty": "No reusable labels yet.",
-      "loading": "Loading workspace labels…",
-      "saved": "Workspace label saved.",
-      "failed": "The workspace label could not be saved."
+  "workspaceLabels": {
+    "navigation": "Labels",
+    "title": "Workspace labels",
+    "intro": "Create reusable labels for {{workspace}}. They’ll appear in the ticket picker.",
+    "savedLabels": "Saved labels",
+    "countOne": "1 label",
+    "countMany": "{{count}} labels",
+    "search": "Search labels",
+    "searchPlaceholder": "Filter by name",
+    "clearSearch": "Clear search",
+    "noResults": "No labels match your search.",
+    "create": "New label",
+    "name": "Workspace label name",
+    "namePlaceholder": "e.g. Incident response",
+    "color": "Label color",
+    "colors": {
+      "violet": "Violet",
+      "blue": "Blue",
+      "teal": "Teal",
+      "green": "Green",
+      "amber": "Amber",
+      "rose": "Rose"
     },
+    "preview": "Preview",
+    "example": "Your label",
+    "add": "Add workspace label",
+    "empty": "No reusable labels yet.",
+    "loading": "Loading workspace labels…",
+    "saved": "“{{label}}” added.",
+    "duplicate": "A workspace label with this name already exists.",
+    "failed": "The workspace label could not be saved."
+  },
+  "workspaceSettings": {
     "title": "Workspaces",
     "intro": "Create a space for each area of your work, and manage the spaces you own.",
     "manage": "Manage workspaces",

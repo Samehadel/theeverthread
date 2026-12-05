@@ -77,6 +77,12 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'workspace/labels',
+    canActivate: [knowledgeAccess],
+    loadComponent: () =>
+      import('./workspace/workspace-labels-page').then((m) => m.WorkspaceLabelsPage),
+  },
+  {
     path: 'workspace/team',
     providers: [TeamManagementStore],
     loadComponent: () =>

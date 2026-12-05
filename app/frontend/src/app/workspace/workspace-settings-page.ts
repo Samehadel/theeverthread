@@ -12,7 +12,6 @@ import { TranslocoDirective } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 import { AuthStore } from '../core/auth.store';
 import { IdentityApi } from '../identity/identity.api';
-import { WorkspaceLabelsPanel } from './workspace-labels-panel';
 
 @Component({
   selector: 'app-workspace-settings-page',
@@ -22,7 +21,6 @@ import { WorkspaceLabelsPanel } from './workspace-labels-panel';
     ReactiveFormsModule,
     RouterLink,
     TranslocoDirective,
-    WorkspaceLabelsPanel,
   ],
   templateUrl: './workspace-settings-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,

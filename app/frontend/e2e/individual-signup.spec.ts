@@ -86,13 +86,38 @@ for (const viewport of [
       expect(me.data.workspaceId).toBeTruthy();
       expect(me.data.workspaces).toHaveLength(1);
       expect(me.data.accessRole).toBe('OWNER');
-      await page.goto('/workspace/settings');
-      const workspaceLabels = page.getByRole('region', { name: 'Workspace labels' });
-      await workspaceLabels.getByRole('textbox', { name: 'Workspace label name' }).fill('Runbooks');
-      await workspaceLabels.getByRole('radio', { name: 'Blue' }).check();
-      await workspaceLabels.getByRole('button', { name: 'Add workspace label' }).click();
-      await expect(workspaceLabels.getByText('Runbooks', { exact: true })).toHaveAttribute('data-label-color', 'blue');
+      if (await navigation.isVisible()) await navigation.click();
+      const labelsLink = page.getByRole('link', { name: 'Labels', exact: true });
+      expect(await labelsLink.evaluate((link) => link.previousElementSibling?.getAttribute('href')))
+        .toBe('/workspace/settings');
+      await labelsLink.click();
+      await expect(page).toHaveURL(/\/workspace\/labels$/);
+      await expect(page.locator('a[href="/workspace/labels"]')).toHaveAttribute('aria-current', 'page');
+      const catalog = page.getByRole('region', { name: 'Saved labels' });
+      await expect(catalog.getByText('No reusable labels yet.')).toBeVisible();
+
+      const createLabel = page.getByRole('region', { name: 'New label' });
+      const labelName = createLabel.getByRole('textbox', { name: 'Workspace label name' });
+      const jump = page.getByRole('button', { name: 'New label', exact: true });
+      if (await jump.isVisible()) {
+        await jump.click();
+        await expect(labelName).toBeFocused();
+      }
+      await labelName.fill('Runbooks');
+      await createLabel.getByRole('radio', { name: 'Blue' }).check();
+      await expect(createLabel.getByText('Runbooks', { exact: true })).toHaveAttribute('data-label-color', 'blue');
+      await createLabel.getByRole('button', { name: 'Add workspace label' }).click();
+      await expect(catalog.getByText('Runbooks', { exact: true })).toHaveAttribute('data-label-color', 'blue');
+      await labelName.fill('runbooks');
+      await expect(createLabel.getByText('A workspace label with this name already exists.')).toBeVisible();
+      await expect(createLabel.getByRole('button', { name: 'Add workspace label' })).toBeDisabled();
+      await catalog.getByRole('searchbox', { name: 'Search labels' }).fill('Archived');
+      await expect(catalog.getByText('No labels match your search.')).toBeVisible();
+      await catalog.getByRole('button', { name: 'Clear search' }).click();
+      await expect(catalog.getByText('Runbooks', { exact: true })).toBeVisible();
       await page.goto('/knowledge/new');
+      await expect(page.getByRole('link', { name: 'Manage workspace labels' }))
+        .toHaveAttribute('href', '/workspace/labels');
       const labelPicker = page.getByRole('combobox', { name: 'Manual labels' });
       await labelPicker.click();
       await page.getByRole('option', { name: 'Runbooks', exact: true }).click();
