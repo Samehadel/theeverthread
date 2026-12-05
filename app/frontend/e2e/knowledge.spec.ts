@@ -16,8 +16,11 @@ for (const viewport of [
     test('edits one document with keyboard structure, links and recoverable deletion', async ({
       page,
     }) => {
-      await page.route('**/api/**', (route) =>
-        route.fulfill({
+      await page.route('**/api/**', (route) => {
+        if (new URL(route.request().url()).pathname.endsWith('/tickets/labels')) {
+          return route.fulfill({ json: { data: [] } });
+        }
+        return route.fulfill({
           json: {
             data: {
               id: 'author',
@@ -28,8 +31,8 @@ for (const viewport of [
               workspaces: [{ id: 'workspace', name: 'Acme', role: 'MEMBER' }],
             },
           },
-        }),
-      );
+        });
+      });
       await page.goto('/knowledge/new');
       const editor = page.getByRole('textbox', { name: 'Details Required' });
       await editor.click();
@@ -133,6 +136,8 @@ for (const viewport of [
         }
         if (path === '/api/knowledge/tickets/attributes')
           return route.fulfill({ json: { data: catalogLabels } });
+        if (path === '/api/knowledge/tickets/labels')
+          return route.fulfill({ json: { data: ['Payment operations'] } });
         if (path === '/api/knowledge/tickets') {
           const request = route.request().postDataJSON();
           if (request.content.template === 'Coding') {
@@ -149,8 +154,10 @@ for (const viewport of [
             authorId: 'author',
             authorName: 'Ada',
             createdAt: '2026-10-18T00:00:00Z',
+            version: 0,
             classificationStatus: 'COMPLETE',
             attributes: ['area:backend', 'type:coding'],
+            manualLabels: request.manualLabels,
           };
           if (publishFails)
             return route.fulfill({
@@ -159,8 +166,15 @@ for (const viewport of [
             });
           return route.fulfill({ status: 201, json: { data: published } });
         }
-        if (path === '/api/knowledge/tickets/' + published?.id)
+        if (path === '/api/knowledge/tickets/' + published?.id) {
+          if (route.request().method() === 'PUT') {
+            const request = route.request().postDataJSON();
+            expect(request.version).toBe(0);
+            expect(request.manualLabels).toEqual(['Payment operations', 'Handoff']);
+            published = { ...published, ...request, version: 1 };
+          }
           return route.fulfill({ json: { data: published } });
+        }
         return route.fulfill({ status: 404 });
       });
       await page.goto('/knowledge/new');
@@ -187,6 +201,10 @@ for (const viewport of [
       await page
         .getByRole('textbox', { name: 'Details Required' })
         .fill('Reuse the payment key on every retry.');
+      await page.getByLabel('Existing workspace label').selectOption('Payment operations');
+      await page.getByLabel('New label', { exact: true }).fill('Retry playbook');
+      await page.getByLabel('New label', { exact: true }).press('Enter');
+      await expect(page.getByText('Retry playbook', { exact: true })).toBeVisible();
       await page.getByLabel('Writing template').selectOption('Coding');
       await expect(
         page.getByRole('button', { name: 'Publish ticket', exact: true }),
@@ -323,7 +341,17 @@ for (const viewport of [
         page.getByRole('heading', { name: 'Retry safely' }),
       ).toBeVisible();
       await expect(page.getByText('Backend', { exact: true })).toBeVisible();
+      await expect(page.getByText('Retry playbook', { exact: true })).toBeVisible();
+      await expect(page.getByText('Payment operations', { exact: true })).toBeVisible();
       await expect(page.locator('pre')).toContainText('return key;');
+      await page.getByRole('link', { name: 'Edit ticket' }).click();
+      await page.getByRole('button', { name: 'Remove label Retry playbook' }).click();
+      await page.getByLabel('New label', { exact: true }).fill('Handoff');
+      await page.getByRole('button', { name: 'Add label', exact: true }).click();
+      await page.getByRole('button', { name: 'Save changes' }).click();
+      await expect(page.getByText('Your ticket has been updated.')).toBeVisible();
+      await expect(page.getByText('Handoff', { exact: true })).toBeVisible();
+      await expect(page.getByText('Retry playbook', { exact: true })).toHaveCount(0);
       await page
         .getByRole('link', { name: 'Capture knowledge', exact: true })
         .click();

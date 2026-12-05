@@ -20,17 +20,18 @@ public record TicketCursor(
         String detailsType,
         Long workspaceId,
         String queryHash,
+        String labelKey,
         Double relevance) {
-    public static TicketCursor browse(Instant createdAt, Long id, String type) {
-        return new TicketCursor(2, createdAt, id, type, null, null, null);
+    public static TicketCursor browse(Instant createdAt, Long id, String type, Long workspaceId, String labelKey) {
+        return new TicketCursor(2, createdAt, id, type, labelKey == null ? null : workspaceId, null, labelKey, null);
     }
 
     public static TicketCursor search(
-            Instant createdAt, Long id, String type, Long workspaceId, String query, double rank) {
-        return new TicketCursor(3, createdAt, id, type, workspaceId, hash(query), rank);
+            Instant createdAt, Long id, String type, Long workspaceId, String query, String labelKey, double rank) {
+        return new TicketCursor(3, createdAt, id, type, workspaceId, hash(query), labelKey, rank);
     }
 
-    public static TicketCursor decode(String encoded, String type, Long workspaceId, String query) {
+    public static TicketCursor decode(String encoded, String type, Long workspaceId, String query, String labelKey) {
         if (encoded == null) return null;
         try {
             if (encoded.isBlank() || encoded.length() > 1024 || !encoded.matches("[A-Za-z0-9_-]+"))
@@ -38,7 +39,7 @@ public record TicketCursor(
             var cursor =
                     JsonMapper.shared()
                             .readValue(Base64.getUrlDecoder().decode(encoded), TicketCursor.class);
-            if (!cursor.matches(workspaceId, query)
+            if (!cursor.matches(workspaceId, query, labelKey)
                     || cursor.createdAt() == null
                     || cursor.id() == null
                     || cursor.id() <= 0
@@ -54,8 +55,9 @@ public record TicketCursor(
         }
     }
 
-    private boolean matches(Long workspace, String query) {
-        if (query.isEmpty()) return version == 2;
+    private boolean matches(Long workspace, String query, String label) {
+        if (!java.util.Objects.equals(label, labelKey)) return false;
+        if (query.isEmpty()) return version == 2 && (label == null || workspace.equals(workspaceId));
         return version == 3
                 && workspace.equals(workspaceId)
                 && hash(query).equals(queryHash)

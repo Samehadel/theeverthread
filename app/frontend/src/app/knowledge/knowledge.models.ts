@@ -26,6 +26,7 @@ export interface Ticket {
   version: number;
   classificationStatus: string;
   attributes: string[];
+  manualLabels: string[];
 }
 export const refinementModes = ['proofread', 'rephrase', 'rewrite'] as const;
 export type RefinementMode = (typeof refinementModes)[number];
@@ -128,6 +129,7 @@ export interface TicketSummary {
   createdAt: string;
   classificationStatus: string;
   attributes: string[];
+  manualLabels: string[];
 }
 export interface TicketPageResult {
   items: TicketSummary[];

@@ -37,6 +37,12 @@ public class TicketEntity {
     @Column(nullable = false, columnDefinition = "text")
     private String submissionContent;
 
+    @Column(nullable = false, columnDefinition = "text")
+    private String manualLabels = "[]";
+
+    @Column(nullable = false, columnDefinition = "text")
+    private String submissionLabels = "[]";
+
     @Column(nullable = false)
     private long version;
 

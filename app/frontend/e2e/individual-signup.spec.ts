@@ -106,6 +106,8 @@ for (const viewport of [
       await page.getByRole('button', { name: '</> Code', exact: true }).click();
       await page.keyboard.type('return personal;');
       await expect(editor.locator('pre')).toContainText('return personal;');
+      await page.getByLabel('New label', { exact: true }).fill('Kestrel workflow');
+      await page.getByRole('button', { name: 'Add label', exact: true }).click();
       await page
         .getByRole('button', { name: 'Publish ticket', exact: true })
         .click();
@@ -113,10 +115,21 @@ for (const viewport of [
       await expect(
         page.getByRole('heading', { name: 'My private lesson' }),
       ).toBeVisible();
+      await expect(page.getByText('Kestrel workflow', { exact: true })).toBeVisible();
       await page.goto('/knowledge');
-      await expect(
-        page.getByRole('link', { name: /My private lesson/ }),
-      ).toBeVisible();
+      const search = page.getByRole('searchbox', { name: 'Search workspace knowledge' });
+      await search.fill('Kestrel workflow');
+      await search.press('Enter');
+      await page.getByRole('combobox', { name: 'Manual labels' }).selectOption('Kestrel workflow');
+      const ticket = page.getByRole('link', { name: /My private lesson/ });
+      await expect(ticket).toBeVisible();
+      await ticket.click();
+      await page.getByRole('link', { name: 'Edit ticket' }).click();
+      await page.getByRole('button', { name: 'Remove label Kestrel workflow' }).click();
+      await page.getByRole('button', { name: 'Save changes' }).click();
+      await expect(page.getByText('Your ticket has been updated.')).toBeVisible();
+      await page.getByRole('link', { name: 'Back to knowledge' }).click();
+      await expect(page.getByRole('heading', { name: 'No tickets match your search' })).toBeVisible();
     });
   });
 }

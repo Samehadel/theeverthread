@@ -87,6 +87,12 @@ for (const viewport of [
                   json: { error: { code: 'WORKSPACE_ACCESS_DENIED' } },
                 },
           );
+        } else if (pathname === '/api/knowledge/tickets') {
+          await route.fulfill({ json: { data: { items: [], nextCursor: null } } });
+        } else if (pathname === '/api/knowledge/tickets/attributes') {
+          await route.fulfill({ json: { data: {} } });
+        } else if (pathname === '/api/knowledge/tickets/labels') {
+          await route.fulfill({ json: { data: [] } });
         } else if (pathname === '/api/auth/login') {
           signedIn = true;
           await route.fulfill({ json: { data: account } });

@@ -37,3 +37,5 @@ databaseChangeLog:
       file: db/knowledge/20261130-001-ticket-search.sql
   - include:
       file: db/knowledge/20261201-001-ticket-embeddings.sql
+  - include:
+      file: db/knowledge/20261205-001-manual-labels.sql

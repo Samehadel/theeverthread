@@ -1,6 +1,7 @@
 import { AnswerMarkup } from './answer-markup';
 import { LoadingStatus } from '../shared/ui/loading-status';
 import { LoadingButton } from '../shared/ui/loading-button';
+import { ManualLabelCatalog } from './manual-label-catalog';
 import { AttributeCatalogStore } from './attribute-catalog.store';
 import { AuthStore } from '../core/auth.store';
 import {
@@ -21,6 +22,7 @@ import { attributeLabels, fullDate, templates } from './knowledge.models';
 
 @Component({
   selector: 'app-browse-page',
+  providers: [ManualLabelCatalog],
   imports: [
     AnswerMarkup,
     LoadingButton,
@@ -49,6 +51,7 @@ export class BrowsePage {
       : '',
   );
   readonly templates = templates;
+  readonly manualCatalog = inject(ManualLabelCatalog);
   readonly catalog = inject(AttributeCatalogStore);
   readonly labels = (ids: string[]) =>
     attributeLabels(ids, this.catalog.labels());
@@ -85,8 +88,17 @@ export class BrowsePage {
     this.store.refresh(type);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
+  selectLabel(label: string) {
+    this.store.refresh(undefined, undefined, label);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  clearFilters() {
+    this.store.refresh('', undefined, '');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
   refresh() {
     this.catalog.refresh();
+    this.manualCatalog.reload();
     this.store.refresh();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }

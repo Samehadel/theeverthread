@@ -29,6 +29,8 @@ import {
   validContent,
 } from './knowledge.models';
 import { DetailsEditor } from './details-editor';
+import { ManualLabelEditor } from './manual-label-editor';
+import { BrowseStore } from './browse.store';
 @Component({
   providers: [KnowledgeStore],
   selector: 'app-capture-page',
@@ -40,6 +42,7 @@ import { DetailsEditor } from './details-editor';
     RouterLink,
     TranslocoDirective,
     DetailsEditor,
+    ManualLabelEditor,
   ],
   templateUrl: './capture-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -70,6 +73,7 @@ export class CapturePage {
     template: 'Knowledge',
     details: [emptyBlock('paragraph')],
   });
+  readonly manualLabels = signal<string[]>([]);
   readonly refinementModes = refinementModes;
   readonly refinementFields: readonly RefinementField[] = ['title', 'capture'];
   readonly requestedMode = signal<RefinementMode>('rephrase');
@@ -87,6 +91,7 @@ export class CapturePage {
       this.workspaceChanged() ||
       (!!this.editId && !this.initialized()),
   );
+  private readonly browse = inject(BrowseStore);
   private readonly router = inject(Router);
   private readonly translation = inject(TranslocoService);
   private readonly submissionId = crypto.randomUUID();
@@ -105,16 +110,22 @@ export class CapturePage {
             ...ticket.content,
             details: ticket.content.details.map((block) => ({ ...block })),
           });
+          this.manualLabels.set(ticket.manualLabels ?? []);
           this.editVersion = ticket.version;
           this.initialized.set(true);
         }
         return;
       }
       this.dirty.set(false);
+      this.browse.invalidate();
       void this.router.navigate(['/knowledge/tickets', ticket.id], {
         state: { created: !this.editId, updated: !!this.editId },
       });
     });
+  }
+  updateLabels(labels: string[]) {
+    this.manualLabels.set(labels);
+    this.changed();
   }
   update(field: 'title' | 'capture' | 'template', value: string) {
     this.changed();
@@ -184,6 +195,7 @@ export class CapturePage {
           id: this.editId,
           version: this.editVersion,
           content: this.content(),
+          manualLabels: this.manualLabels(),
           workspaceId: this.originWorkspaceId!,
         });
         return;
@@ -191,6 +203,7 @@ export class CapturePage {
       this.store.publish({
         id: this.submissionId,
         content: this.content(),
+        manualLabels: this.manualLabels(),
         workspaceId: this.originWorkspaceId!,
       });
     }

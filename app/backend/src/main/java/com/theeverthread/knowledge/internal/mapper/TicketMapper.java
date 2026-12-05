@@ -17,7 +17,7 @@ public interface TicketMapper {
         return JsonMapper.shared().readValue(json, TicketContent.class);
     }
 
-    default List<String> attributes(String json) {
+    default List<String> stringList(String json) {
         return List.of(JsonMapper.shared().readValue(json, String[].class));
     }
 }

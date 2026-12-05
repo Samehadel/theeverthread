@@ -1,0 +1,65 @@
+<div class="knowledge-field" *transloco="let t">
+  <div class="knowledge-label">
+    <h2 id="manual-labels-heading">{{ t("knowledge.manualLabels.title") }}</h2>
+  </div>
+  @if (labels().length) {
+    <ul class="knowledge-manual-labels" aria-labelledby="manual-labels-heading">
+      @for (label of labels(); track label) {
+        <li class="knowledge-manual-label">
+          <span>{{ label }}</span>
+          <button
+            type="button"
+            [disabled]="disabled()"
+            [attr.aria-label]="t('knowledge.manualLabels.remove', { label })"
+            (click)="remove(label)"
+          >×</button>
+        </li>
+      }
+    </ul>
+  }
+  <div class="knowledge-label-controls">
+    <div>
+      <label for="existing-manual-label">{{ t("knowledge.manualLabels.existing") }}</label>
+      <select
+        id="existing-manual-label"
+        #existingLabel
+        [disabled]="disabled() || atLimit() || !choices().length"
+        (change)="select(existingLabel)"
+      >
+        <option value="">{{ t("knowledge.manualLabels.choose") }}</option>
+        @for (label of choices(); track label) {
+          <option [value]="label">{{ label }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label for="new-manual-label">{{ t("knowledge.manualLabels.new") }}</label>
+      <div class="knowledge-label-entry">
+        <input
+          id="new-manual-label"
+          #newLabel
+          type="text"
+          maxlength="60"
+          [disabled]="disabled() || atLimit()"
+          [value]="draft()"
+          (input)="draft.set(newLabel.value)"
+          (keydown.enter)="$event.preventDefault(); addDraft()"
+        />
+        <button type="button" class="button secondary" [disabled]="!canAdd()" (click)="addDraft()">
+          {{ t("knowledge.manualLabels.add") }}
+        </button>
+      </div>
+    </div>
+  </div>
+  @if (atLimit()) {
+    <p class="knowledge-hint" role="status">{{ t("knowledge.manualLabels.limit") }}</p>
+  }
+  @if (catalog.failed()) {
+    <p class="knowledge-hint" role="status">
+      {{ t("knowledge.manualLabels.catalogError") }}
+      <button type="button" class="text-link" [disabled]="disabled()" (click)="catalog.reload()">
+        {{ t("knowledge.manualLabels.retry") }}
+      </button>
+    </p>
+  }
+</div>

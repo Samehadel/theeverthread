@@ -13,11 +13,11 @@ import java.util.Map;
 public class PassageEmbeddingRepository {
     private final PassageEmbeddingQueries queries;
 
-    public record Ticket(long id, long version, String content) {}
+    public record Ticket(long id, long version, String content, String manualLabels) {}
 
     public List<Ticket> pending(long afterId, String model) {
         return queries.pending(afterId, model).stream()
-                .map(row -> new Ticket(row.getId(), row.getVersion(), row.getContent()))
+                .map(row -> new Ticket(row.getId(), row.getVersion(), row.getContent(), row.getManualLabels()))
                 .toList();
     }
 

@@ -200,25 +200,52 @@
         }
       </form>
       <div class="knowledge-filter">
-        <label for="details-type">{{ t("knowledge.detailsType") }}</label>
-        <select
-          id="details-type"
-          [ngModel]="store.detailsType()"
-          (ngModelChange)="selectType($event)"
-        >
-          <option value="">{{ t("knowledge.allTypes") }}</option>
-          @for (type of templates; track type) {
-            <option [value]="type">
-              {{ t("knowledge.templates." + type) }}
-            </option>
-          }
-        </select>
-        @if (store.detailsType()) {
-          <button class="text-link" type="button" (click)="selectType('')">
+        <div class="knowledge-filter-field">
+          <label for="details-type">{{ t("knowledge.detailsType") }}</label>
+          <select
+            id="details-type"
+            [ngModel]="store.detailsType()"
+            (ngModelChange)="selectType($event)"
+          >
+            <option value="">{{ t("knowledge.allTypes") }}</option>
+            @for (type of templates; track type) {
+              <option [value]="type">
+                {{ t("knowledge.templates." + type) }}
+              </option>
+            }
+          </select>
+        </div>
+        <div class="knowledge-filter-field">
+          <label for="manual-label-filter">{{ t("knowledge.manualLabels.title") }}</label>
+          <select
+            id="manual-label-filter"
+            [ngModel]="store.label()"
+            (ngModelChange)="selectLabel($event)"
+            [disabled]="manualCatalog.loading()"
+          >
+            <option value="">{{ t("knowledge.manualLabels.all") }}</option>
+            @for (label of manualCatalog.names(); track label) {
+              <option [value]="label">{{ label }}</option>
+            }
+            @if (store.label() && !manualCatalog.names().includes(store.label())) {
+              <option [value]="store.label()">{{ store.label() }}</option>
+            }
+          </select>
+        </div>
+        @if (store.detailsType() || store.label()) {
+          <button class="text-link" type="button" (click)="clearFilters()">
             {{ t("knowledge.clearFilter") }}
           </button>
         }
       </div>
+      @if (manualCatalog.failed()) {
+        <p class="knowledge-hint" role="status">
+          {{ t("knowledge.manualLabels.catalogError") }}
+          <button class="text-link" type="button" (click)="manualCatalog.reload()">
+            {{ t("knowledge.manualLabels.retry") }}
+          </button>
+        </p>
+      }
       @if (store.denied() || !auth.account()?.workspaceId) {
         <div class="form-alert" role="alert">
           <p>{{ t("knowledge.discoveryDenied") }}</p>
@@ -279,6 +306,13 @@
                   >{{ ticket.createdAt | date: "mediumDate" }}</time
                 >
               </p>
+              @if (ticket.manualLabels.length) {
+                <ul class="knowledge-manual-labels" [attr.aria-label]="t('knowledge.manualLabels.title')">
+                  @for (label of ticket.manualLabels; track label) {
+                    <li class="knowledge-manual-label">{{ label }}</li>
+                  }
+                </ul>
+              }
               <div class="knowledge-summary-attributes">
                 @for (
                   label of labels(ticket.attributes).slice(0, 3);
@@ -329,17 +363,17 @@
                 t(
                   store.query()
                     ? "knowledge.searchEmpty"
-                    : store.detailsType()
+                    : store.detailsType() || store.label()
                       ? "knowledge.filteredEmpty"
                       : "knowledge.empty"
                 )
               }}
             </h2>
-            @if (store.detailsType()) {
+            @if (store.detailsType() || store.label()) {
               <button
                 class="button secondary"
                 type="button"
-                (click)="selectType('')"
+                (click)="clearFilters()"
               >
                 {{ t("knowledge.clearFilter") }}
               </button>
