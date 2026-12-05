@@ -181,6 +181,7 @@ class SecurityConfiguration {
                                         .requestMatchers(
                                                 HttpMethod.POST,
                                                 "/api/knowledge/tickets",
+                                                "/api/knowledge/tickets/labels",
                                                 "/api/knowledge/tickets/ask",
                                                 "/api/knowledge/tickets/refine")
                                         .authenticated()

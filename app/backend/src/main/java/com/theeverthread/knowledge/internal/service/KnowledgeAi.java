@@ -7,7 +7,11 @@ import java.util.List;
 import java.util.Map;
 
 public interface KnowledgeAi {
-    record Evidence(String title, String capture, String details) {}
+    record Evidence(String title, String capture, String details, List<String> manualLabels) {
+        public Evidence(String title, String capture, String details) {
+            this(title, capture, details, List.of());
+        }
+    }
 
     record Answer(String answer, List<Integer> sources) {}
 

@@ -133,14 +133,87 @@ paths:
           description: Authentication required.
         "403":
           description: Active membership in the selected workspace required.
+  /api/knowledge/tickets/labels:
+    get:
+      operationId: listWorkspaceManualLabels
+      summary: List reusable or assigned manual labels in the active workspace.
+      description: Returns reusable labels by default. The search filter requests labels attached to tickets.
+      security:
+        - SessionCookie: []
+      parameters:
+        - in: query
+          name: assigned
+          schema:
+            type: boolean
+            default: false
+          description: List labels currently assigned to tickets, including ticket-only labels.
+        - in: header
+          name: X-Workspace-Id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Workspace label names.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WorkspaceLabel"
+        "401":
+          description: Authentication required.
+        "403":
+          description: Active membership in the selected workspace required.
+    post:
+      operationId: createWorkspaceManualLabel
+      summary: Add a reusable label to the active workspace.
+      description: Active members can add reusable labels and choose a palette color. Names are matched without regard to case.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/InvitationCsrf"
+        - in: header
+          name: X-Workspace-Id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceLabel"
+      responses:
+        "200":
+          description: The reusable workspace label.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/WorkspaceLabel"
+        "400":
+          description: Invalid label name.
+        "401":
+          description: Authentication required.
+        "403":
+          description: Active membership in the selected workspace required.
   /api/knowledge/tickets:
     get:
       operationId: browseKnowledgeTickets
       summary: Browse or search ticket summaries in the active workspace.
       description:
         Browse order is createdAt DESC then id DESC. Search combines keyword matches across the published
-        title, capture, and Details with semantic passage matches when embeddings are available. Full title
-        matches get a ranking boost. Workspace access and Details type are applied before pagination.
+        title, capture, Details, and manual labels with semantic passage matches when embeddings are available.
+        Full title and exact manual label matches get a ranking boost. Workspace access, Details type, and
+        the manual label filter are applied before pagination.
       security:
         - SessionCookie: []
       parameters:
@@ -162,6 +235,12 @@ paths:
               - Accomplishment
               - Learning
           description: Omit for all Details writing types; independent of extracted attributes.
+        - in: query
+          name: label
+          schema:
+            type: string
+            maxLength: 60
+          description: Match one complete manual label name, ignoring case. May be combined with text search.
         - in: query
           name: limit
           schema:
@@ -213,8 +292,9 @@ paths:
       operationId: createKnowledgeTicket
       summary: Publish a ticket immediately within the active member's workspace.
       description:
-        Same submission ID and content safely return the original ticket. Changed content under the same
-        ID returns 409. Classification runs after commit independently.
+        The same submission ID, content, and labels safely return the original ticket. A changed payload under
+        the same ID returns 409. Labels are attached to the ticket. Reusable labels are managed through the workspace label endpoint.
+        Classification runs after commit independently.
       security:
         - SessionCookie: []
       parameters:
@@ -234,6 +314,8 @@ paths:
                   format: uuid
                 content:
                   $ref: "#/components/schemas/TicketContent"
+                manualLabels:
+                  $ref: "#/components/schemas/ManualLabels"
       responses:
         "201":
           description: Published ticket or an identical previous submission.
@@ -272,7 +354,7 @@ paths:
             pattern: '^[1-9][0-9]{0,18}$'
       responses:
         "200":
-          description: Published content and current automatic classification.
+          description: Published content, manual labels, and current automatic classification.
           content:
             application/json:
               schema:
@@ -283,13 +365,55 @@ paths:
           description: Inactive membership.
         "404":
           description: TICKET_NOT_FOUND, including cross-workspace access.
+    put:
+      operationId: updateKnowledgeTicket
+      summary: Update a ticket created by the active workspace member.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/InvitationCsrf"
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, content]
+              properties:
+                version:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                content:
+                  $ref: "#/components/schemas/TicketContent"
+                manualLabels:
+                  $ref: "#/components/schemas/ManualLabels"
+                  description: Replacement labels. Omission keeps the current labels. An empty list removes them.
+      responses:
+        "200":
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketEnvelope"
+        "400":
+          description: Invalid ticket update.
+        "403":
+          description: Active workspace membership and ticket ownership required.
+        "404":
+          description: Ticket unavailable in this workspace.
+        "409":
+          description: Ticket version conflict.
     parameters:
       - name: X-Workspace-Id
         in: header
         required: true
-        description:
-          Explicit active workspace; the server requires active membership and owner role for invitation
-          management.
+        description: Explicit active workspace. Active membership is required.
         schema:
           type: string
           pattern: '^[1-9][0-9]{0,18}$'
@@ -297,7 +421,7 @@ paths:
     post:
       operationId: askWorkspaceKnowledge
       summary: Ask a question using the active workspace's published knowledge.
-      description: Each question is independent. Answers use retrieved workspace tickets and include source links by ticket ID.
+      description: Each question is independent. Answers use tickets retrieved by content and manual labels and include source links by ticket ID.
       security:
         - SessionCookie: []
       parameters:
@@ -1319,6 +1443,25 @@ components:
       in: cookie
       name: JSESSIONID
   schemas:
+    WorkspaceLabel:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        color:
+          type: [string, "null"]
+          enum: [violet, blue, teal, green, amber, rose, null]
+          description: Palette color for a reusable label. Defaults to violet when adding a workspace label. Ticket-only labels have a null color.
+    ManualLabels:
+      type: array
+      maxItems: 10
+      items:
+        type: string
+        minLength: 1
+        maxLength: 60
     TicketSummary:
       type: object
       required:
@@ -1330,6 +1473,7 @@ components:
         - createdAt
         - classificationStatus
         - attributes
+        - manualLabels
       properties:
         id:
           type: string
@@ -1368,6 +1512,8 @@ components:
             - RETRYING
             - COMPLETE
             - FAILED
+        manualLabels:
+          $ref: "#/components/schemas/ManualLabels"
         attributes:
           type: array
           items:
@@ -1740,7 +1886,9 @@ components:
             - authorName
             - createdAt
             - classificationStatus
+            - version
             - attributes
+            - manualLabels
           properties:
             id:
               type: string
@@ -1763,6 +1911,12 @@ components:
                 - RETRYING
                 - COMPLETE
                 - FAILED
+            version:
+              type: integer
+              format: int64
+              minimum: 0
+            manualLabels:
+              $ref: "#/components/schemas/ManualLabels"
             attributes:
               type: array
               uniqueItems: true

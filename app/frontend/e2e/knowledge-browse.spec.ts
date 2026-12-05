@@ -23,6 +23,7 @@ const summary = (i: number, detailsType = 'Coding') => ({
   authorName: 'Ada Lovelace',
   createdAt: '2026-10-18T12:30:00Z',
   classificationStatus: 'COMPLETE',
+  manualLabels: [],
   attributes: [
     'technology:java',
     'area:backend',
@@ -44,6 +45,8 @@ for (const width of [1440, 390]) {
         url.pathname.startsWith('/api/workspaces/')
       )
         return route.fulfill({ json: { data: account } });
+      if (url.pathname === '/api/knowledge/tickets/labels')
+        return route.fulfill({ json: { data: [] } });
       if (url.pathname === '/api/knowledge/tickets/attributes')
         return route.fulfill({ json: { data: catalogLabels } });
       if (url.pathname === '/api/knowledge/tickets') {
@@ -189,6 +192,8 @@ test('detail polling preserves content on failure and clears it after access den
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/auth/me' || path.startsWith('/api/workspaces/'))
       return route.fulfill({ json: { data: account } });
+    if (path === '/api/knowledge/tickets/labels')
+      return route.fulfill({ json: { data: [] } });
     if (path === '/api/knowledge/tickets/attributes')
       return route.fulfill({ json: { data: catalogLabels } });
     if (path.startsWith('/api/knowledge/tickets/')) {
@@ -256,6 +261,8 @@ for (const width of [1440, 390]) {
       const path = new URL(route.request().url()).pathname;
       if (path === '/api/auth/me' || path.startsWith('/api/workspaces/'))
         return route.fulfill({ json: { data: account } });
+      if (path === '/api/knowledge/tickets/labels')
+        return route.fulfill({ json: { data: [] } });
       if (path === '/api/knowledge/tickets/attributes')
         return route.fulfill({ json: { data: { 'area:gardening': label } } });
       if (path === '/api/knowledge/tickets')

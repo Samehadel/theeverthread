@@ -1,0 +1,109 @@
+<div class="knowledge-field knowledge-label-field" *transloco="let t">
+  <div class="knowledge-label">
+    <h2 id="manual-labels-heading">
+      <label for="manual-label-input">{{ t("knowledge.manualLabels.title") }}</label>
+      <span aria-hidden="true">{{ t("knowledge.optional") }}</span>
+    </h2>
+  </div>
+  @if (labels().length) {
+    <ul class="knowledge-manual-labels" aria-labelledby="manual-labels-heading">
+      @for (label of labels(); track label) {
+        <li class="knowledge-manual-label" [attr.data-label-color]="catalog.colorFor(label)">
+          <span>{{ label }}</span>
+          <button
+            type="button"
+            [disabled]="disabled()"
+            [attr.aria-label]="t('knowledge.manualLabels.remove', { label })"
+            (click)="remove(label)"
+          >×</button>
+        </li>
+      }
+    </ul>
+  }
+  <div class="knowledge-label-picker">
+    <input
+      id="manual-label-input"
+      #labelInput
+      type="text"
+      role="combobox"
+      aria-autocomplete="list"
+      aria-haspopup="listbox"
+      aria-describedby="manual-label-hint"
+      autocomplete="off"
+      maxlength="60"
+      [attr.aria-controls]="open() ? 'manual-label-options' : null"
+      [attr.aria-expanded]="open()"
+      [attr.aria-activedescendant]="activeOptionId()"
+      [attr.aria-invalid]="invalid() || null"
+      [placeholder]="t('knowledge.manualLabels.placeholder')"
+      [disabled]="disabled() || (atLimit() && !candidate())"
+      [value]="draft()"
+      (focus)="show()"
+      (click)="show()"
+      (blur)="close()"
+      (input)="type(labelInput.value)"
+      (keydown)="onKeydown($event)"
+    />
+    @if (open()) {
+      <ul id="manual-label-options" class="knowledge-label-options" role="listbox"
+          [class.opens-above]="above()" [style.max-height.px]="menuHeight()"
+          [attr.aria-label]="t('knowledge.manualLabels.suggestions')">
+        @for (option of options(); track option.name; let index = $index) {
+          <li
+            role="option"
+            [id]="optionId(index)"
+            [attr.aria-selected]="activeIndex() === index"
+            [class.knowledge-label-create]="option.ticketOnly"
+            (pointerdown)="$event.preventDefault()"
+            (click)="pick(option)"
+          >
+            @if (option.ticketOnly) {
+              <span>{{ t("knowledge.manualLabels.create", { label: option.name }) }}</span>
+            } @else {
+              <span class="knowledge-label-dot" [attr.data-label-color]="option.color" aria-hidden="true"></span>
+              <span>{{ option.name }}</span>
+            }
+          </li>
+        } @empty {
+          <li role="presentation" class="knowledge-label-empty">
+            @if (catalog.loading()) {
+              {{ t("knowledge.manualLabels.loading") }}
+            } @else if (!candidate() && catalog.labels().length) {
+              {{ t("knowledge.manualLabels.allAdded") }}
+            } @else if (!candidate()) {
+              {{ t("knowledge.manualLabels.empty") }}
+            } @else if (duplicate()) {
+              {{ t("knowledge.manualLabels.duplicate") }}
+            } @else {
+              {{ t("knowledge.manualLabels.invalid") }}
+            }
+          </li>
+        }
+      </ul>
+    }
+  </div>
+  <div class="knowledge-label-footer">
+    <p id="manual-label-hint" class="knowledge-hint" [class.field-error]="invalid()">
+      @if (atLimit()) {
+        {{ t("knowledge.manualLabels.limit") }}
+      } @else if (invalid()) {
+        {{ t("knowledge.manualLabels.invalid") }}
+      } @else if (duplicate() && !open()) {
+        {{ t("knowledge.manualLabels.duplicate") }}
+      } @else {
+        {{ t("knowledge.manualLabels.ticketHint") }}
+      }
+    </p>
+    <a class="text-link knowledge-label-manage" routerLink="/workspace/labels">
+      {{ t("knowledge.manualLabels.manage") }}
+    </a>
+  </div>
+  @if (catalog.failed()) {
+    <p class="knowledge-hint" role="status">
+      {{ t("knowledge.manualLabels.catalogError") }}
+      <button type="button" class="text-link" [disabled]="disabled()" (click)="catalog.reload()">
+        {{ t("knowledge.manualLabels.retry") }}
+      </button>
+    </p>
+  }
+</div>

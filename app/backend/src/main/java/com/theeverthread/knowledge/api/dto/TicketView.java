@@ -13,4 +13,5 @@ public record TicketView(
         Instant createdAt,
         long version,
         String classificationStatus,
-        List<String> attributes) {}
+        List<String> attributes,
+        List<String> manualLabels) {}

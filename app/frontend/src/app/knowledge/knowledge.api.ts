@@ -13,6 +13,8 @@ import {
   AskResult,
   Ticket,
   TicketPageResult,
+  WorkspaceLabel,
+  WorkspaceLabelColor,
   TicketContent,
   Refinement,
   RefinementField,
@@ -30,11 +32,22 @@ export class KnowledgeApi {
       }>('/api/knowledge/tickets/attributes')
       .pipe(map((response) => response.data));
   }
-  browse(detailsType: string, cursor: string | null, query = '') {
+  manualLabels(assigned = false) {
+    return this.http
+      .get<{ data: WorkspaceLabel[] }>('/api/knowledge/tickets/labels', {
+        params: assigned ? { assigned: true } : {},
+      })
+      .pipe(map((response) => response.data));
+  }
+  createWorkspaceLabel(name: string, color: WorkspaceLabelColor, workspaceId: string) {
+    return this.post<WorkspaceLabel>('/api/knowledge/tickets/labels', { name, color }, workspaceId);
+  }
+  browse(detailsType: string, cursor: string | null, query = '', label = '') {
     const params: Record<string, string> = {};
     if (detailsType) params['detailsType'] = detailsType;
     if (cursor) params['cursor'] = cursor;
     if (query) params['q'] = query;
+    if (label) params['label'] = label;
     return this.http
       .get<{ data: TicketPageResult }>('/api/knowledge/tickets', { params })
       .pipe(map((response) => response.data));
@@ -120,10 +133,10 @@ export class KnowledgeApi {
       })
       .pipe(map((r) => r.data));
   }
-  create(submissionId: string, content: TicketContent, workspaceId: string) {
+  create(submissionId: string, content: TicketContent, workspaceId: string, manualLabels?: string[]) {
     return this.post<Ticket>(
       '/api/knowledge/tickets',
-      { submissionId, content },
+      { submissionId, content, manualLabels },
       workspaceId,
     );
   }
@@ -132,10 +145,11 @@ export class KnowledgeApi {
     version: number,
     content: TicketContent,
     workspaceId: string,
+    manualLabels?: string[],
   ) {
     return this.post<Ticket>(
       `/api/knowledge/tickets/${id}`,
-      { version, content },
+      { version, content, manualLabels },
       workspaceId,
       'PUT',
     );

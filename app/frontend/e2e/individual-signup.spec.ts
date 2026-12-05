@@ -86,7 +86,41 @@ for (const viewport of [
       expect(me.data.workspaceId).toBeTruthy();
       expect(me.data.workspaces).toHaveLength(1);
       expect(me.data.accessRole).toBe('OWNER');
+      if (await navigation.isVisible()) await navigation.click();
+      const labelsLink = page.getByRole('link', { name: 'Labels', exact: true });
+      expect(await labelsLink.evaluate((link) => link.previousElementSibling?.getAttribute('href')))
+        .toBe('/workspace/settings');
+      await labelsLink.click();
+      await expect(page).toHaveURL(/\/workspace\/labels$/);
+      await expect(page.locator('a[href="/workspace/labels"]')).toHaveAttribute('aria-current', 'page');
+      const catalog = page.getByRole('region', { name: 'Saved labels' });
+      await expect(catalog.getByText('No reusable labels yet.')).toBeVisible();
+
+      const createLabel = page.getByRole('region', { name: 'New label' });
+      const labelName = createLabel.getByRole('textbox', { name: 'Workspace label name' });
+      const jump = page.getByRole('button', { name: 'New label', exact: true });
+      if (await jump.isVisible()) {
+        await jump.click();
+        await expect(labelName).toBeFocused();
+      }
+      await labelName.fill('Runbooks');
+      await createLabel.getByRole('radio', { name: 'Blue' }).check();
+      await expect(createLabel.getByText('Runbooks', { exact: true })).toHaveAttribute('data-label-color', 'blue');
+      await createLabel.getByRole('button', { name: 'Add workspace label' }).click();
+      await expect(catalog.getByText('Runbooks', { exact: true })).toHaveAttribute('data-label-color', 'blue');
+      await labelName.fill('runbooks');
+      await expect(createLabel.getByText('A workspace label with this name already exists.')).toBeVisible();
+      await expect(createLabel.getByRole('button', { name: 'Add workspace label' })).toBeDisabled();
+      await catalog.getByRole('searchbox', { name: 'Search labels' }).fill('Archived');
+      await expect(catalog.getByText('No labels match your search.')).toBeVisible();
+      await catalog.getByRole('button', { name: 'Clear search' }).click();
+      await expect(catalog.getByText('Runbooks', { exact: true })).toBeVisible();
       await page.goto('/knowledge/new');
+      await expect(page.getByRole('link', { name: 'Manage workspace labels' }))
+        .toHaveAttribute('href', '/workspace/labels');
+      const labelPicker = page.getByRole('combobox', { name: 'Manual labels' });
+      await labelPicker.click();
+      await page.getByRole('option', { name: 'Runbooks', exact: true }).click();
       await expect(
         page.getByRole('heading', {
           name: 'Workspace visibility',
@@ -106,6 +140,7 @@ for (const viewport of [
       await page.getByRole('button', { name: '</> Code', exact: true }).click();
       await page.keyboard.type('return personal;');
       await expect(editor.locator('pre')).toContainText('return personal;');
+      await labelPicker.fill('Kestrel workflow');
       await page
         .getByRole('button', { name: 'Publish ticket', exact: true })
         .click();
@@ -113,10 +148,26 @@ for (const viewport of [
       await expect(
         page.getByRole('heading', { name: 'My private lesson' }),
       ).toBeVisible();
+      await expect(page.getByText('Kestrel workflow', { exact: true })).toBeVisible();
+      await expect(page.getByText('Runbooks', { exact: true })).toHaveAttribute('data-label-color', 'blue');
+      await page.goto('/knowledge/new');
+      await labelPicker.click();
+      await expect(page.getByRole('option', { name: 'Runbooks' })).toBeVisible();
+      await expect(page.getByRole('option', { name: 'Kestrel workflow' })).toHaveCount(0);
       await page.goto('/knowledge');
-      await expect(
-        page.getByRole('link', { name: /My private lesson/ }),
-      ).toBeVisible();
+      const search = page.getByRole('searchbox', { name: 'Search workspace knowledge' });
+      await search.fill('Kestrel workflow');
+      await search.press('Enter');
+      await page.getByRole('combobox', { name: 'Manual labels' }).selectOption('Kestrel workflow');
+      const ticket = page.getByRole('link', { name: /My private lesson/ });
+      await expect(ticket).toBeVisible();
+      await ticket.click();
+      await page.getByRole('link', { name: 'Edit ticket' }).click();
+      await page.getByRole('button', { name: 'Remove label Kestrel workflow' }).click();
+      await page.getByRole('button', { name: 'Save changes' }).click();
+      await expect(page.getByText('Your ticket has been updated.')).toBeVisible();
+      await page.getByRole('link', { name: 'Back to knowledge' }).click();
+      await expect(page.getByRole('heading', { name: 'No tickets match your search' })).toBeVisible();
     });
   });
 }

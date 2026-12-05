@@ -17,6 +17,13 @@ export interface TicketContent {
   template: string;
   details: DetailBlock[];
 }
+export const workspaceLabelColors = ['violet', 'blue', 'teal', 'green', 'amber', 'rose'] as const;
+export type WorkspaceLabelColor = (typeof workspaceLabelColors)[number];
+export interface WorkspaceLabel {
+  name: string;
+  color: WorkspaceLabelColor | null;
+}
+
 export interface Ticket {
   id: string;
   content: TicketContent;
@@ -26,6 +33,7 @@ export interface Ticket {
   version: number;
   classificationStatus: string;
   attributes: string[];
+  manualLabels: string[];
 }
 export const refinementModes = ['proofread', 'rephrase', 'rewrite'] as const;
 export type RefinementMode = (typeof refinementModes)[number];
@@ -128,6 +136,7 @@ export interface TicketSummary {
   createdAt: string;
   classificationStatus: string;
   attributes: string[];
+  manualLabels: string[];
 }
 export interface TicketPageResult {
   items: TicketSummary[];
