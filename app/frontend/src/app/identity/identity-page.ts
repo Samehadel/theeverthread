@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { knowledgeReturn } from '../core/knowledge-return';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { IdentityStore } from './identity.store';
@@ -167,7 +168,7 @@ export class IdentityPage {
         void this.router.navigateByUrl(
           this.socialStatus === 'LINK_REQUIRED'
             ? '/link-account'
-            : '/knowledge',
+            : (knowledgeReturn() ?? '/knowledge'),
         );
       }
       if (

@@ -16,5 +16,7 @@ public interface IdentityService {
 
     AccountView current(String email);
 
+    AccountView activeAccount(Long id);
+
     AccountView current(String email, Long workspaceId);
 }

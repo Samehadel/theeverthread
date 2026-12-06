@@ -16,6 +16,8 @@ public interface KnowledgeService {
 
     WorkspaceLabel deleteWorkspaceLabel(String email, Long workspaceId, String name);
 
+    CreateTicketRequest validateSubmission(CreateTicketRequest request);
+
     TicketView create(String email, Long workspaceId, CreateTicketRequest request);
 
     TicketPage browse(

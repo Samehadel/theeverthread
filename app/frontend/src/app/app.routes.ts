@@ -1,5 +1,7 @@
 import {
+  chatReviewAccess,
   knowledgeAccess,
+  ticketAccess,
   unsavedCapture,
 } from './knowledge/knowledge-access.guard';
 import { TeamManagementStore } from './invitations/team-management.store';
@@ -42,9 +44,16 @@ export const routes: Routes = [
   },
   {
     path: 'knowledge/tickets/:id',
-    canActivate: [knowledgeAccess],
+    canActivate: [ticketAccess],
+    runGuardsAndResolvers: 'pathParamsOrQueryParamsChange',
     loadComponent: () =>
       import('./knowledge/ticket-page').then((m) => m.TicketPage),
+  },
+  {
+    path: 'knowledge/chat-review/:id',
+    canActivate: [chatReviewAccess],
+    loadComponent: () =>
+      import('./knowledge/chat-review-page').then((m) => m.ChatReviewPage),
   },
   {
     path: 'invitation/accept',

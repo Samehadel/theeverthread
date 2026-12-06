@@ -4,8 +4,8 @@ info:
   version: 0.1.1
   description:
     One global account with many-to-many workspace memberships. Email/password activation creates one
-    default owned workspace. Invitation acceptance adds membership alongside the default. All protected workspace
-    resources require explicit X-Workspace-Id; mutations require CSRF. Sessions and refresh cookies retain their
+    default owned workspace. Invitation acceptance adds membership alongside the default. Protected workspace
+    resources use X-Workspace-Id or the destination bound to an immutable review. Browser mutations require CSRF. Sessions and refresh cookies retain their
     established lifetimes. Entity identifiers are positive bigint values encoded as decimal strings
     throughout JSON, paths, headers and links; clients must not convert them to JavaScript numbers.
     submissionId remains a UUID and must be reused for retries. Pagination cursors use version 2.
@@ -284,6 +284,93 @@ paths:
           description: Invalid label name.
         "403":
           description: Active workspace membership is required.
+  /api/knowledge/chat-reviews/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ChatReviewId"
+    get:
+      operationId: reviewChatTicket
+      summary: Read the authenticated author's MCP draft and destination.
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: Review details or a link to the published ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [workspaceName, workspaceId, draft, ticketUrl]
+                    properties:
+                      workspaceName:
+                        type: string
+                      workspaceId:
+                        type: string
+                      draft:
+                        oneOf:
+                          - type: "null"
+                          - type: object
+                            required: [submissionId, content, manualLabels]
+                            properties:
+                              submissionId:
+                                type: string
+                                format: uuid
+                              content:
+                                $ref: "#/components/schemas/TicketContent"
+                              manualLabels:
+                                $ref: "#/components/schemas/ManualLabels"
+                      ticketUrl:
+                        type: [string, "null"]
+                        format: uri
+        "401":
+          description: Authentication required.
+        "403":
+          description: Membership in the draft's workspace is required.
+        "404":
+          description: No review is available for this author.
+        "410":
+          description: The unpublished draft expired.
+  /api/knowledge/chat-reviews/{id}/publish:
+    parameters:
+      - $ref: "#/components/parameters/ChatReviewId"
+    post:
+      operationId: confirmChatTicket
+      summary: Publish or return the author's reviewed MCP draft.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/InvitationCsrf"
+      responses:
+        "200":
+          description: The published ticket's workspace and URL.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [workspaceName, status, url]
+                    properties:
+                      workspaceName:
+                        type: string
+                      status:
+                        const: PUBLISHED
+                      url:
+                        type: string
+                        format: uri
+        "401":
+          description: Authentication required.
+        "403":
+          description: Membership in the draft's workspace and a valid CSRF token are required.
+        "404":
+          description: No review is available for this author.
+        "409":
+          description: The submission ID was already used for different ticket content.
+        "410":
+          description: The unpublished draft expired.
   /api/knowledge/tickets:
     get:
       operationId: browseKnowledgeTickets
@@ -1490,6 +1577,13 @@ paths:
       responses: *id001
 components:
   parameters:
+    ChatReviewId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     InvitationCsrf:
       in: header
       name: X-CSRF-TOKEN

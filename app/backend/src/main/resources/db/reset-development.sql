@@ -6,6 +6,7 @@ SET LOCAL lock_timeout = '10s';
 
 -- Drop dependent tables before the accounts/workspaces they reference.
 DROP TABLE IF EXISTS public.knowledge_passage_embedding;
+DROP TABLE IF EXISTS public.knowledge_mcp_draft;
 DROP TABLE IF EXISTS public.knowledge_ticket;
 DROP TABLE IF EXISTS public.knowledge_workspace_label;
 DROP TABLE IF EXISTS public.knowledge_attribute;

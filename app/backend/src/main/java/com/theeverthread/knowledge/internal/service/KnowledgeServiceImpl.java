@@ -75,12 +75,24 @@ public class KnowledgeServiceImpl implements KnowledgeService {
     }
 
     @Override
+    public CreateTicketRequest validateSubmission(CreateTicketRequest request) {
+        validateSubmissionContent(request);
+        return new CreateTicketRequest(request.submissionId(), request.content(),
+                List.copyOf(WorkspaceLabels.normalize(request.manualLabels()).values()));
+    }
+
+    private static void validateSubmissionContent(CreateTicketRequest request) {
+        if (request == null || request.submissionId() == null) {
+            TicketRules.invalid("A submission ID is required.");
+        }
+        TicketRules.validate(request.content());
+    }
+
+    @Override
     @Transactional
     public TicketView create(String email, Long workspaceId, CreateTicketRequest request) {
         var account = identity.current(email, workspaceId);
-        if (request == null || request.submissionId() == null)
-            TicketRules.invalid("A submission ID is required.");
-        TicketRules.validate(request.content());
+        validateSubmissionContent(request);
         var requestedLabels = WorkspaceLabels.normalize(request.manualLabels());
         if (!requestedLabels.isEmpty()) labels.lockWorkspace(account.workspaceId());
         // Serialize simultaneous retries for this author/key; the unique constraint is a second

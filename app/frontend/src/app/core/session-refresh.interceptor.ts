@@ -23,6 +23,7 @@ import {
 } from 'rxjs';
 
 import { AuthStore } from './auth.store';
+import { rememberKnowledgeReturn } from './knowledge-return';
 import { Account } from '../identity/identity.api';
 
 const INTERNAL = new HttpContextToken(() => false);
@@ -193,8 +194,11 @@ export const sessionRefreshInterceptor: HttpInterceptorFn = (request, next) => {
           if (auth.account()) auth.clear();
           // Startup probes can be anonymous on public pages. Protected operations
           // still take the user to login when their session cannot be restored.
-          if (request.url !== '/api/auth/me')
+          if (request.url !== '/api/auth/me') {
+            if (request.url.startsWith('/api/knowledge/chat-reviews/'))
+              rememberKnowledgeReturn(router.url);
             void router.navigateByUrl('/login');
+          }
         }
         if (
           request.url.startsWith('/api/knowledge') &&
