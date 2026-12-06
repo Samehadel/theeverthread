@@ -176,11 +176,14 @@ class SecurityConfiguration {
                                                 "/api/knowledge/tickets",
                                                 "/api/knowledge/tickets/*")
                                         .authenticated()
+                                        .requestMatchers(HttpMethod.DELETE, "/api/knowledge/tickets/labels")
+                                        .authenticated()
                                         .requestMatchers(HttpMethod.PUT, "/api/knowledge/tickets/*")
                                         .authenticated()
                                         .requestMatchers(
                                                 HttpMethod.POST,
                                                 "/api/knowledge/tickets",
+                                                "/api/knowledge/tickets/labels",
                                                 "/api/knowledge/tickets/ask",
                                                 "/api/knowledge/tickets/refine")
                                         .authenticated()

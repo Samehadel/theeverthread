@@ -142,6 +142,11 @@
               }
             </div>
           </div>
+          <app-manual-label-editor
+            [labels]="manualLabels()"
+            [disabled]="locked()"
+            (labelsChange)="updateLabels($event)"
+          />
           <p class="knowledge-hint">✧ {{ t("knowledge.aiHint") }}</p>
         </fieldset>
         @if (store.error()) {

@@ -73,6 +73,199 @@ class KnowledgeIntegrationTests {
     @MockitoSpyBean KnowledgeEmbeddings embeddings;
 
     @Test
+    void manualLabelsAreWorkspaceScopedAndParticipateInSearchAndAsk() throws Exception {
+        var creator = "member@example.com";
+        var teammate = "admin@example.com";
+        var label = "Mercury protocol";
+        var request = new CreateTicketRequest(UUID.randomUUID(), content(), List.of(" " + label + " "));
+        var ticket = knowledge.create(creator, workspace, request);
+        var second = knowledge.create(teammate, workspace,
+                new CreateTicketRequest(UUID.randomUUID(), editedContent("A second note"),
+                        List.of("MERCURY PROTOCOL", "ON")));
+        var outsider = "outsider@example.com";
+        var otherWorkspace = workspaceFor(outsider);
+        knowledge.create(outsider, otherWorkspace,
+                new CreateTicketRequest(UUID.randomUUID(), content(), List.of("Private label")));
+
+        assertThat(second.manualLabels()).containsExactly("MERCURY PROTOCOL", "ON");
+        assertThat(databaseQueries.queryForObject("SELECT count(*) FROM KNOWLEDGE_WORKSPACE_LABEL", Long.class))
+                .isZero();
+        assertThat(knowledge.manualLabels(outsider, otherWorkspace, false)).isEmpty();
+        assertThat(knowledge.manualLabels(outsider, otherWorkspace, true)).containsExactly(new WorkspaceLabel("Private label"));
+        mvc.perform(get("/api/knowledge/tickets/labels").with(user(teammate))
+                        .header("X-Workspace-Id", workspace))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty());
+        mvc.perform(get("/api/knowledge/tickets/labels").with(user(teammate))
+                        .header("X-Workspace-Id", workspace).param("assigned", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[1].name").value("ON"));
+
+        databaseQueries.update("""
+                INSERT INTO KNOWLEDGE_WORKSPACE_LABEL (WORKSPACE_ID, LABEL_KEY, NAME)
+                VALUES (?, 'release notes', 'release notes')
+                """, workspace);
+        assertThat(knowledge.manualLabels(teammate, workspace, false)).isEmpty();
+        mvc.perform(post("/api/knowledge/tickets/labels").with(user(creator)).with(csrf())
+                        .header("X-Workspace-Id", workspace)
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(new WorkspaceLabel("Release notes", "teal"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("Release notes"))
+                .andExpect(jsonPath("$.data.color").value("teal"));
+        assertThat(knowledge.createWorkspaceLabel(teammate, workspace, new WorkspaceLabel("RELEASE NOTES", "rose")))
+                .isEqualTo(new WorkspaceLabel("Release notes", "teal"));
+        assertThat(knowledge.manualLabels(creator, workspace, false)).containsExactly(new WorkspaceLabel("Release notes", "teal"));
+        assertThat(knowledge.manualLabels(outsider, otherWorkspace, false)).isEmpty();
+        mvc.perform(post("/api/knowledge/tickets/labels").with(user(outsider)).with(csrf())
+                        .header("X-Workspace-Id", workspace)
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(new WorkspaceLabel("Outside label"))))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/knowledge/tickets").with(user(teammate))
+                        .header("X-Workspace-Id", workspace)
+                        .param("q", "Mercury idempotency").param("label", "mercury protocol"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(ticket.id().toString()))
+                .andExpect(jsonPath("$.data.items[0].manualLabels[0]").value(label));
+
+        assertThat(knowledge.search(teammate, workspace, "on", null, 20, null).items())
+                .extracting(TicketSummary::id).containsExactly(second.id());
+        assertThat(knowledge.search(outsider, otherWorkspace, label, null, 20, null).items()).isEmpty();
+        var firstPage = knowledge.search(teammate, workspace, null, null, label, 1, null);
+        assertThat(firstPage.nextCursor()).isNotNull();
+        assertThat(knowledge.search(teammate, workspace, null, null, label, 1, firstPage.nextCursor()).items())
+                .hasSize(1).doesNotContainAnyElementsOf(firstPage.items());
+        assertThatThrownBy(() -> knowledge.search(teammate, workspace, null, null, "ON", 1, firstPage.nextCursor()))
+                .isInstanceOf(KnowledgeException.class);
+
+        String question = "How does Mercury protocol work?";
+        when(ai.answer(eq(question), anyList()))
+                .thenReturn(new KnowledgeAi.Answer("Reuse the same key.", List.of(1)));
+        when(ai.stream(eq(question), anyList()))
+                .thenReturn(reactor.core.publisher.Flux.just("1\n", "Reuse the same key."));
+        assertThat(knowledge.ask(teammate, workspace, new AskRequest(question)).sources()).hasSize(1);
+        var stream = new ArrayList<AskStreamEvent>();
+        knowledge.streamAsk(teammate, workspace, new AskRequest(question), stream::add);
+        assertThat(stream.getLast().result().sources()).hasSize(1);
+        verify(ai).answer(eq(question), argThat(evidence -> evidence.size() == 2
+                && evidence.stream().allMatch(row -> row.manualLabels().stream().anyMatch(label::equalsIgnoreCase))));
+        verify(ai).stream(eq(question), argThat(evidence -> evidence.size() == 2
+                && evidence.stream().allMatch(row -> row.manualLabels().stream().anyMatch(label::equalsIgnoreCase))));
+
+        assertThatThrownBy(() -> knowledge.update(teammate, workspace, ticket.id(),
+                new UpdateTicketRequest(ticket.version(), ticket.content(), List.of())))
+                .isInstanceOf(KnowledgeException.class);
+        var changed = knowledge.update(creator, workspace, ticket.id(),
+                new UpdateTicketRequest(ticket.version(), ticket.content(), List.of("Escalation", "RELEASE NOTES")));
+        assertThat(changed.manualLabels()).containsExactly("Escalation", "RELEASE NOTES");
+        assertThat(knowledge.manualLabels(teammate, workspace, false)).containsExactly(new WorkspaceLabel("Release notes", "teal"));
+        assertThat(knowledge.manualLabels(teammate, workspace, true))
+                .contains(new WorkspaceLabel("Escalation"), new WorkspaceLabel("RELEASE NOTES", "teal"));
+        assertThat(changed.version()).isEqualTo(ticket.version() + 1);
+        assertThat(knowledge.create(creator, workspace, request).manualLabels()).containsExactly("Escalation", "RELEASE NOTES");
+        assertThatThrownBy(() -> knowledge.create(creator, workspace,
+                new CreateTicketRequest(request.submissionId(), content(), List.of("Escalation"))))
+                .isInstanceOf(KnowledgeException.class);
+        assertThat(knowledge.search(teammate, workspace, "Mercury idempotency", null, 20, null).items()).isEmpty();
+    }
+
+    @Test
+    void editingWorkspaceLabelsUpdatesTicketsAndDeletingKeepsTheirAssignments() throws Exception {
+        var creator = "member@example.com";
+        var teammate = "admin@example.com";
+        var outsider = "outsider@example.com";
+        var otherWorkspace = workspaceFor(outsider);
+        var original = "Handoff / on-call";
+        var replacement = "Release readiness";
+        knowledge.createWorkspaceLabel(creator, workspace, new WorkspaceLabel(original, "blue"));
+        knowledge.createWorkspaceLabel(creator, workspace, new WorkspaceLabel("Already used", "green"));
+        var ticket = knowledge.create(creator, workspace, new CreateTicketRequest(UUID.randomUUID(), content(),
+                List.of(original, replacement, "Ticket only")));
+        var other = knowledge.create(outsider, otherWorkspace,
+                new CreateTicketRequest(UUID.randomUUID(), content(), List.of(original)));
+
+        mvc.perform(put("/api/knowledge/tickets/labels").with(user(teammate)).with(csrf())
+                        .header("X-Workspace-Id", workspace).param("name", original)
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(new WorkspaceLabel("Already used", "teal"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("WORKSPACE_LABEL_NAME_TAKEN"));
+        assertThat(knowledge.get(creator, workspace, ticket.id()).version()).isEqualTo(ticket.version());
+
+        mvc.perform(put("/api/knowledge/tickets/labels").with(user(teammate)).with(csrf())
+                        .header("X-Workspace-Id", workspace).param("name", original)
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(new WorkspaceLabel(original, "purple"))))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(put("/api/knowledge/tickets/labels").with(user(teammate)).with(csrf())
+                        .header("X-Workspace-Id", workspace).param("name", original)
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(new WorkspaceLabel(original, "teal"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.color").value("teal"));
+        assertThat(knowledge.get(creator, workspace, ticket.id()).version()).isEqualTo(ticket.version());
+
+        mvc.perform(put("/api/knowledge/tickets/labels").with(user(teammate)).with(csrf())
+                        .header("X-Workspace-Id", workspace).param("name", original)
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(new WorkspaceLabel(replacement, "rose"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value(replacement));
+        var renamed = knowledge.get(creator, workspace, ticket.id());
+        assertThat(renamed.manualLabels()).containsExactly(replacement, "Ticket only");
+        assertThat(renamed.version()).isEqualTo(ticket.version() + 1);
+        assertThat(knowledge.get(outsider, otherWorkspace, other.id()).manualLabels()).containsExactly(original);
+        assertThat(knowledge.manualLabels(teammate, workspace, false))
+                .containsExactly(new WorkspaceLabel("Already used", "green"), new WorkspaceLabel(replacement, "rose"));
+        assertThat(knowledge.search(creator, workspace, original, null, 20, null).items()).isEmpty();
+
+        mvc.perform(delete("/api/knowledge/tickets/labels").with(user(outsider)).with(csrf())
+                        .header("X-Workspace-Id", workspace).param("name", replacement))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/knowledge/tickets/labels").with(user(teammate)).with(csrf())
+                        .header("X-Workspace-Id", workspace).param("name", replacement))
+                .andExpect(status().isOk());
+
+        assertThat(knowledge.manualLabels(creator, workspace, false))
+                .containsExactly(new WorkspaceLabel("Already used", "green"));
+        assertThat(knowledge.manualLabels(creator, workspace, true))
+                .containsExactly(new WorkspaceLabel(replacement), new WorkspaceLabel("Ticket only"));
+        assertThat(knowledge.get(creator, workspace, ticket.id()).manualLabels()).containsExactlyElementsOf(renamed.manualLabels());
+        assertThat(knowledge.search(creator, workspace, replacement, null, 20, null).items())
+                .extracting(TicketSummary::id).containsExactly(ticket.id());
+    }
+
+    @Test
+    void manualLabelsSurviveAutomaticClassificationAndLegacyContentEdits() {
+        var creator = "member@example.com";
+        var label = "Release handoff";
+        var ticket = knowledge.create(creator, workspace,
+                new CreateTicketRequest(UUID.randomUUID(), content(), List.of(label)));
+        var edited = knowledge.update(creator, workspace, ticket.id(),
+                new UpdateTicketRequest(ticket.version(), editedContent("Updated capture")));
+        when(ai.classify(eq(edited.content()), anyMap())).thenReturn(List.of("area:backend"));
+        databaseQueries.update("""
+                UPDATE KNOWLEDGE_TICKET SET NEXT_ATTEMPT_AT = CURRENT_TIMESTAMP - INTERVAL '1 second'
+                WHERE ID = ?
+                """, ticket.id());
+        worker.runOnce();
+        var classified = knowledge.get(creator, workspace, ticket.id());
+        assertThat(classified.attributes()).containsExactly("area:backend");
+        assertThat(classified.manualLabels()).containsExactly(label);
+
+        var cleared = knowledge.update(creator, workspace, ticket.id(),
+                new UpdateTicketRequest(classified.version(), classified.content(), List.of()));
+        assertThat(cleared.manualLabels()).isEmpty();
+        assertThat(cleared.attributes()).containsExactly("area:backend");
+        assertThat(cleared.classificationStatus()).isEqualTo("COMPLETE");
+        assertThat(knowledge.search(creator, workspace, null, null, label, 20, null).items()).isEmpty();
+        assertThat(knowledge.manualLabels(creator, workspace, true)).isEmpty();
+    }
+
+    @Test
     void semanticSearchAndStreamRetrieveParaphrasesFromTheActiveWorkspace() throws Exception {
         var local = discoveryTicket("admin@example.com", workspace, "Terminate the listening process",
                 "Knowledge", "Identify the socket owner and stop the process.");
@@ -91,7 +284,7 @@ class KnowledgeIntegrationTests {
         }
         assertThat(passages.pending(0, model)).isEmpty();
 
-        var stale = new PassageEmbeddingRepository.Ticket(local.id(), -1, "");
+        var stale = new PassageEmbeddingRepository.Ticket(local.id(), -1, "", "[]");
         passages.store(stale, model, List.of("Stale content"), List.of(vector));
         assertThat(passages.cached(local.id(), model))
                 .containsOnlyKeys(local.content().details().getFirst().text());

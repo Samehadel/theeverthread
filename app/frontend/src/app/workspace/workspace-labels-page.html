@@ -1,0 +1,190 @@
+<main id="main" tabindex="-1" class="workspace-label-page" *transloco="let t">
+  <header class="workspace-label-header">
+    <div>
+      <h1>{{ t("workspaceLabels.title") }}</h1>
+      <p>{{ t("workspaceLabels.intro", { workspace: workspaceName() }) }}</p>
+    </div>
+    <button type="button" class="button secondary workspace-label-jump" [disabled]="busy()" (click)="focusCreate()">
+      {{ t("workspaceLabels.create") }}
+    </button>
+  </header>
+
+  <div class="workspace-label-layout">
+    <section class="workspace-label-card" aria-labelledby="saved-labels-title">
+      <div class="workspace-label-card-heading">
+        <h2 id="saved-labels-title" #savedHeading tabindex="-1">{{ t("workspaceLabels.savedLabels") }}</h2>
+        @if (catalog.labels().length) {
+          <p class="workspace-label-count" role="status">
+            {{
+              t(filtered().length === 1 ? "workspaceLabels.countOne" : "workspaceLabels.countMany", {
+                count: filtered().length
+              })
+            }}
+          </p>
+        }
+      </div>
+      @if (removed(); as name) {
+        <p class="workspace-label-saved" role="status">
+          {{ t("workspaceLabels.deleted", { label: name }) }}
+        </p>
+      }
+      @if (catalog.labels().length) {
+        <div class="workspace-label-search">
+          <label for="workspace-label-search">{{ t("workspaceLabels.search") }}</label>
+          <div class="workspace-label-search-control">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="m16 16 4 4" />
+            </svg>
+            <input
+              id="workspace-label-search"
+              #searchInput
+              type="search"
+              [placeholder]="t('workspaceLabels.searchPlaceholder')"
+              [value]="search()"
+              (input)="search.set(searchInput.value)"
+            />
+          </div>
+        </div>
+      }
+      @if (catalog.failed()) {
+        <div class="workspace-label-empty" role="alert">
+          <p>{{ t("knowledge.manualLabels.catalogError") }}</p>
+          <button type="button" class="button secondary" (click)="catalog.reload()">
+            {{ t("knowledge.manualLabels.retry") }}
+          </button>
+        </div>
+      } @else if (catalog.loading() && !catalog.labels().length) {
+        <p appLoadingStatus appearance="document">{{ t("workspaceLabels.loading") }}</p>
+      } @else if (filtered().length) {
+        <ul class="workspace-label-list" aria-labelledby="saved-labels-title">
+          @for (label of filtered(); track label.name) {
+            <li>
+              <span class="knowledge-manual-label" [attr.data-label-color]="label.color">{{ label.name }}</span>
+              <div class="workspace-label-actions">
+                <button
+                  type="button"
+                  class="workspace-label-row-action"
+                  [attr.aria-label]="t('workspaceLabels.editLabel', { label: label.name })"
+                  [disabled]="busy()"
+                  (click)="editLabel(label)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m14 6 4 4M4 20l4.2-1 11.3-11.3a2.8 2.8 0 0 0-4-4L4.8 15.8 4 20Z" />
+                  </svg>
+                  {{ t("workspaceLabels.edit") }}
+                </button>
+                <button
+                  type="button"
+                  class="workspace-label-row-action workspace-label-row-remove"
+                  [attr.aria-label]="t('workspaceLabels.removeLabel', { label: label.name })"
+                  [disabled]="busy()"
+                  (click)="confirmDelete(label.name)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" />
+                  </svg>
+                  {{ t("workspaceLabels.remove") }}
+                </button>
+              </div>
+            </li>
+          }
+        </ul>
+      } @else {
+        <div class="workspace-label-empty" role="status">
+          <p>{{ t(catalog.labels().length ? "workspaceLabels.noResults" : "workspaceLabels.empty") }}</p>
+          @if (catalog.labels().length) {
+            <button type="button" class="text-link" (click)="search.set('')">
+              {{ t("workspaceLabels.clearSearch") }}
+            </button>
+          }
+        </div>
+      }
+    </section>
+
+    <section class="workspace-label-card" aria-labelledby="create-label-title">
+      <h2 id="create-label-title">{{ t(editing() ? "workspaceLabels.editTitle" : "workspaceLabels.create") }}</h2>
+      <form class="workspace-label-form" (submit)="save($event)">
+        <div>
+          <label for="workspace-label-name">{{ t("workspaceLabels.name") }}</label>
+          <input
+            id="workspace-label-name"
+            #name
+            maxlength="60"
+            required
+            autocomplete="off"
+            [placeholder]="t('workspaceLabels.namePlaceholder')"
+            [value]="draft()"
+            [readOnly]="busy()"
+            [attr.aria-invalid]="duplicate() || null"
+            [attr.aria-describedby]="duplicate() ? 'workspace-label-name-error' : null"
+            (input)="editName(name.value)"
+          />
+          @if (duplicate()) {
+            <p id="workspace-label-name-error" class="field-error">{{ t("workspaceLabels.duplicate") }}</p>
+          }
+        </div>
+        <fieldset class="workspace-label-palette" [disabled]="busy()">
+          <legend>{{ t("workspaceLabels.color") }}</legend>
+          <div class="workspace-label-swatches">
+            @for (choice of colors; track choice) {
+              <input
+                type="radio"
+                name="workspace-label-color"
+                [attr.data-label-color]="choice"
+                [attr.aria-label]="t('workspaceLabels.colors.' + choice)"
+                [title]="t('workspaceLabels.colors.' + choice)"
+                [checked]="color() === choice"
+                (change)="color.set(choice)"
+              />
+            }
+          </div>
+        </fieldset>
+        <div class="workspace-label-preview">
+          <span>{{ t("workspaceLabels.preview") }}</span>
+          <span class="knowledge-manual-label" [attr.data-label-color]="color()">
+            {{ labelName() || t("workspaceLabels.example") }}
+          </span>
+        </div>
+        <div class="workspace-label-form-actions">
+          <button appLoadingButton class="button" type="submit" [disabled]="!canSave()" [loading]="saving()">
+            {{ t(editing() ? "workspaceLabels.save" : "workspaceLabels.add") }}
+          </button>
+          @if (editing()) {
+            <button type="button" class="button secondary" [disabled]="busy()" (click)="cancelEdit()">
+              {{ t("workspaceLabels.cancel") }}
+            </button>
+          }
+        </div>
+
+        @if (notice(); as outcome) {
+          @if ('label' in outcome) {
+            <p class="workspace-label-saved" role="status">
+              {{ t("workspaceLabels." + outcome.type, { label: outcome.label }) }}
+            </p>
+          } @else {
+            <p class="field-error" role="alert">{{ t("workspaceLabels." + outcome.type) }}</p>
+          }
+        }
+      </form>
+    </section>
+  </div>
+
+  <dialog #deleteDialog class="workspace-label-dialog" aria-labelledby="delete-workspace-label-title"
+      aria-describedby="delete-workspace-label-hint" (cancel)="deleting() && $event.preventDefault()">
+    <h2 id="delete-workspace-label-title">{{ t("workspaceLabels.deleteTitle") }}</h2>
+    <p id="delete-workspace-label-hint">{{ t("workspaceLabels.deleteHint", { label: deleteName() }) }}</p>
+    @if (deleteFailed()) {
+      <p class="field-error" role="alert">{{ t("workspaceLabels.deleteFailed") }}</p>
+    }
+    <div class="workspace-label-form-actions">
+      <button type="button" class="button secondary" autofocus [disabled]="deleting()" (click)="closeDelete()">
+        {{ t("workspaceLabels.cancel") }}
+      </button>
+      <button appLoadingButton type="button" class="button workspace-label-delete-confirm"
+          [disabled]="deleting()" [loading]="deleting()" (click)="deleteLabel()">
+        {{ t("workspaceLabels.delete") }}
+      </button>
+    </div>
+  </dialog>
+</main>

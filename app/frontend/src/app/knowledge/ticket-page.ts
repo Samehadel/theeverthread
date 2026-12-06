@@ -2,6 +2,7 @@ import { AuthStore } from '../core/auth.store';
 import { LoadingStatus } from '../shared/ui/loading-status';
 import { LoadingButton } from '../shared/ui/loading-button';
 import { AttributeCatalogStore } from './attribute-catalog.store';
+import { ManualLabelCatalog } from './manual-label-catalog';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -17,7 +18,7 @@ import { DetailsView } from './details-view';
 import { BrowseStore } from './browse.store';
 import { attributeLabels, fullDate } from './knowledge.models';
 @Component({
-  providers: [KnowledgeStore],
+  providers: [KnowledgeStore, ManualLabelCatalog],
   selector: 'app-ticket-page',
   imports: [
     LoadingButton,
@@ -34,6 +35,7 @@ export class TicketPage {
   readonly updated = history.state?.updated === true;
   readonly store = inject(KnowledgeStore);
   readonly catalog = inject(AttributeCatalogStore);
+  readonly manualCatalog = inject(ManualLabelCatalog);
   readonly labels = (ids: string[]) =>
     attributeLabels(ids, this.catalog.labels());
   readonly fullDate = fullDate;

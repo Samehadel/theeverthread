@@ -23,10 +23,10 @@ public class TicketSummaryRepository {
 
     public record RankedTicket(TicketSummary summary, double relevance) {}
 
-    public record Evidence(Long id, String title, String capture, String details) {}
+    public record Evidence(Long id, String title, String capture, String details, List<String> manualLabels) {}
 
-    public List<TicketSummary> browse(Long workspace, String type, TicketCursor cursor, int limit) {
-        return queries.browse(workspace, type, cursor == null ? null : cursor.createdAt(),
+    public List<TicketSummary> browse(Long workspace, String type, String label, TicketCursor cursor, int limit) {
+        return queries.browse(workspace, type, label, cursor == null ? null : cursor.createdAt(),
                         cursor == null ? null : cursor.id(), limit)
                 .stream()
                 .map(row -> summary(row, null))
@@ -35,9 +35,10 @@ public class TicketSummaryRepository {
 
     @Transactional(readOnly = true)
     public List<RankedTicket> search(
-            Long workspace, String query, String vector, String type, TicketCursor cursor, int limit) {
+            Long workspace, String query, String vector, String type, String label, String exactLabel,
+            TicketCursor cursor, int limit) {
         configureVectorScan(vector);
-        return queries.search(workspace, query, vector, embeddingModel, type,
+        return queries.search(workspace, query, vector, embeddingModel, type, label, exactLabel,
                         cursor == null ? null : cursor.createdAt(),
                         cursor == null ? null : cursor.id(),
                         cursor == null ? null : cursor.relevance(), limit)
@@ -47,10 +48,10 @@ public class TicketSummaryRepository {
     }
 
     @Transactional(readOnly = true)
-    public List<Evidence> evidence(Long workspace, String question, String vector, int limit) {
+    public List<Evidence> evidence(Long workspace, String question, String vector, String exactLabel, int limit) {
         configureVectorScan(vector);
-        return queries.evidence(workspace, question, vector, embeddingModel, "", limit).stream()
-                .map(row -> new Evidence(row.getId(), row.getTitle(), row.getCapture(), row.getDetails()))
+        return queries.evidence(workspace, question, vector, embeddingModel, "", "", exactLabel, limit).stream()
+                .map(row -> new Evidence(row.getId(), row.getTitle(), row.getCapture(), row.getDetails(), strings(row.getManualLabels())))
                 .toList();
     }
 
@@ -62,6 +63,10 @@ public class TicketSummaryRepository {
         return new TicketSummary(
                 row.getId(), row.getTitle(), row.getCapturePreview(), row.getDetailsType(),
                 row.getAuthorName(), row.getCreatedAt(), row.getClassificationStatus(),
-                List.of(JsonMapper.shared().readValue(row.getAttributes(), String[].class)), matchPreview);
+                strings(row.getAttributes()), strings(row.getManualLabels()), matchPreview);
+    }
+
+    private static List<String> strings(String json) {
+        return List.of(JsonMapper.shared().readValue(json, String[].class));
     }
 }

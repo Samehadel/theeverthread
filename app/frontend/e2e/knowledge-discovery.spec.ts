@@ -17,6 +17,7 @@ const ticket = {
   createdAt: '2026-11-28T09:00:00Z',
   classificationStatus: 'COMPLETE',
   attributes: ['area:backend'],
+  manualLabels: ['Local tooling'],
 };
 
 for (const width of [1440, 390]) {
@@ -43,6 +44,9 @@ for (const width of [1440, 390]) {
       }
       if (url.pathname === '/api/knowledge/tickets/attributes') {
         return route.fulfill({ json: { data: { 'area:backend': 'Backend' } } });
+      }
+      if (url.pathname === '/api/knowledge/tickets/labels') {
+        return route.fulfill({ json: { data: [{ name: 'Local tooling', color: 'teal' }] } });
       }
       if (url.pathname === '/api/knowledge/tickets') {
         const query = url.searchParams.get('q');
@@ -128,6 +132,15 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('link', { name: ticket.title })).toBeVisible();
     await expect(page.getByText(ticket.matchPreview)).toBeVisible();
     await expect(page.getByText('Backend', { exact: true })).toBeVisible();
+    const filtered = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === '/api/knowledge/tickets' &&
+        url.searchParams.get('q') === 'kill port' &&
+        url.searchParams.get('label') === 'Local tooling';
+    });
+    await page.getByRole('combobox', { name: 'Manual labels' }).selectOption('Local tooling');
+    await filtered;
+    await expect(page.locator('.knowledge-list').getByText('Local tooling', { exact: true })).toBeVisible();
 
     await page.getByRole('radio', { name: 'Ask', exact: true }).check();
     const question = page.getByRole('textbox', {
@@ -162,6 +175,7 @@ for (const width of [1440, 390]) {
     );
     await page.getByRole('link', { name: ticket.title }).click();
     await expect(page).toHaveURL(/\/knowledge\/tickets\/22$/);
+    await expect(page.getByText('Local tooling', { exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Back to knowledge' }).click();
     await expect(
       page.getByRole('radio', { name: 'Ask', exact: true }),
