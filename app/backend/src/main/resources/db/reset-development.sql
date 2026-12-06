@@ -15,6 +15,7 @@ DROP TABLE IF EXISTS public.email_delivery_event;
 DROP TABLE IF EXISTS public.email_outbox;
 DROP TABLE IF EXISTS public.verification_email;
 DROP TABLE IF EXISTS public.oauth_identity;
+DROP TABLE IF EXISTS public.oidc_identity;
 DROP TABLE IF EXISTS public.workspace_membership;
 DROP TABLE IF EXISTS public.team_invitation;
 DROP TABLE IF EXISTS public.refresh_session;

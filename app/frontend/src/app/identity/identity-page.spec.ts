@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import { IdentityApi } from './identity.api';
 import { AuthStore } from '../core/auth.store';
 import { signal } from '@angular/core';
@@ -26,7 +27,7 @@ describe('Verification link navigation', () => {
     };
     TestBed.configureTestingModule({
       providers: [
-        { provide: IdentityApi, useValue: {} },
+        { provide: IdentityApi, useValue: { authMode: () => of(false) } },
         { provide: AuthStore, useValue: {} },
         {
           provide: ActivatedRoute,
@@ -86,7 +87,7 @@ describe('Registration email recovery', () => {
     };
     TestBed.configureTestingModule({
       providers: [
-        { provide: IdentityApi, useValue: {} },
+        { provide: IdentityApi, useValue: { authMode: () => of(false) } },
         { provide: AuthStore, useValue: {} },
         {
           provide: ActivatedRoute,
@@ -219,7 +220,7 @@ describe('Individual signup', () => {
     };
     TestBed.configureTestingModule({
       providers: [
-        { provide: IdentityApi, useValue: {} },
+        { provide: IdentityApi, useValue: { authMode: () => of(false) } },
         { provide: AuthStore, useValue: {} },
         {
           provide: ActivatedRoute,
@@ -269,7 +270,7 @@ describe('Trusted reauthentication for linking', () => {
     const router = { navigateByUrl: jest.fn() };
     TestBed.configureTestingModule({
       providers: [
-        { provide: IdentityApi, useValue: {} },
+        { provide: IdentityApi, useValue: { authMode: () => of(false) } },
         { provide: AuthStore, useValue: {} },
         {
           provide: ActivatedRoute,
