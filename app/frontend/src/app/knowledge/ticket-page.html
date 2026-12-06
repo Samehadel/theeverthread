@@ -71,6 +71,16 @@
       <p class="knowledge-ticket-capture">{{ ticket.content.capture }}</p>
       }
       <app-details-view [blocks]="ticket.content.details" />
+      @if (ticket.manualLabels.length) {
+        <section class="knowledge-ticket-labels" aria-labelledby="ticket-manual-labels">
+          <h2 id="ticket-manual-labels">{{ t("knowledge.manualLabels.title") }}</h2>
+          <ul class="knowledge-manual-labels">
+            @for (label of ticket.manualLabels; track label) {
+              <li class="knowledge-manual-label" [attr.data-label-color]="manualCatalog.colorFor(label)">{{ label }}</li>
+            }
+          </ul>
+        </section>
+      }
       <footer class="knowledge-classification">
         <h2>{{ t("knowledge.attributes") }}</h2>
         <p role="status">

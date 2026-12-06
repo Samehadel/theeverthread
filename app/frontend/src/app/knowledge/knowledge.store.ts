@@ -29,11 +29,12 @@ export const KnowledgeStore = signalStore(
       id: string;
       content: TicketContent;
       workspaceId: string;
+      manualLabels?: string[];
     }>(
       pipe(
-        exhaustMap(({ id, content, workspaceId }) => {
+        exhaustMap(({ id, content, workspaceId, manualLabels }) => {
           patchState(store, { busy: true, error: '' });
-          return api.create(id, content, workspaceId).pipe(
+          return api.create(id, content, workspaceId, manualLabels).pipe(
             tap((ticket) =>
               patchState(store, { ticket, busy: false, uncertain: false }),
             ),
@@ -55,11 +56,12 @@ export const KnowledgeStore = signalStore(
       version: number;
       content: TicketContent;
       workspaceId: string;
+      manualLabels?: string[];
     }>(
       pipe(
-        exhaustMap(({ id, version, content, workspaceId }) => {
+        exhaustMap(({ id, version, content, workspaceId, manualLabels }) => {
           patchState(store, { busy: true, error: '', saved: false });
-          return api.update(id, version, content, workspaceId).pipe(
+          return api.update(id, version, content, workspaceId, manualLabels).pipe(
             tap((ticket) =>
               patchState(store, {
                 ticket,

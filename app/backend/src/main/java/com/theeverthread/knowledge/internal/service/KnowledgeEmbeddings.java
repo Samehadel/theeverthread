@@ -61,6 +61,10 @@ public class KnowledgeEmbeddings {
         for (var ticket : tickets) {
             try {
                 var passages = passages(json.readTree(ticket.content()));
+                var labels = json.readValue(ticket.manualLabels(), String[].class);
+                if (labels.length > 0) {
+                    passages.add("Labels: " + String.join(", ", labels));
+                }
                 var embeddings = reuseVectors(ticket.id(), passages);
                 repository.store(ticket, modelName, passages, embeddings);
             } catch (RuntimeException failure) {

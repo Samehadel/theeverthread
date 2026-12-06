@@ -20,6 +20,7 @@ const ticket: Ticket = {
   version: 2,
   classificationStatus: 'COMPLETE',
   attributes: ['area:backend'],
+  manualLabels: ['Incident response'],
   content: {
     title: 'Original title',
     capture: 'Original capture',
@@ -89,12 +90,15 @@ describe('Editing a published ticket', () => {
     expect(page.content()).toEqual(ticket.content);
     expect(page.dirty()).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
+    expect(page.manualLabels()).toEqual(['Incident response']);
     page.update('title', 'Edited title');
+    page.updateLabels(['Deployment']);
     page.publish();
     const request = saveRequest();
     expect(request.request.body).toEqual({
       version: 2,
       content: page.content(),
+      manualLabels: ['Deployment'],
     });
     request.flush({ data: { ...ticket, version: 3, content: page.content() } });
     TestBed.tick();

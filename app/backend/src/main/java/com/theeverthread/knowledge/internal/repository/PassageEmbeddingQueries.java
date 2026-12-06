@@ -11,7 +11,7 @@ import java.util.Optional;
 
 public interface PassageEmbeddingQueries extends Repository<TicketEntity, Long> {
     @Query(value = """
-            SELECT ID, VERSION, CONTENT FROM KNOWLEDGE_TICKET T
+            SELECT ID, VERSION, CONTENT, MANUAL_LABELS AS "manualLabels" FROM KNOWLEDGE_TICKET T
             WHERE T.ID > :afterId AND NOT EXISTS (
                 SELECT 1 FROM KNOWLEDGE_PASSAGE_EMBEDDING E
                 WHERE E.TICKET_ID = T.ID AND E.TICKET_VERSION = T.VERSION AND E.MODEL_NAME = :model
@@ -45,6 +45,7 @@ public interface PassageEmbeddingQueries extends Repository<TicketEntity, Long> 
         long getId();
         long getVersion();
         String getContent();
+        String getManualLabels();
     }
 
     interface CachedPassage {
