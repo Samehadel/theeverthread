@@ -15,6 +15,10 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
              FROM jsonb_array_elements(CONTENT::jsonb->'details')
                  WITH ORDINALITY AS detail(block, position))
             """;
+    String LABEL_FILTER = """
+            (CAST(:label AS text) = '' OR lower(T.MANUAL_LABELS)::jsonb @> CAST(lower(NULLIF(:label, '')) AS jsonb))
+            """;
+    String EXACT_LABEL_MATCH = "lower(T.MANUAL_LABELS)::jsonb @> CAST(lower(NULLIF(:exactLabel, '')) AS jsonb) ";
     String SEMANTIC_CANDIDATES = """
             , NEAREST AS MATERIALIZED (
                 SELECT CANDIDATE.*
@@ -25,6 +29,8 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
                     JOIN KNOWLEDGE_TICKET T ON T.ID = E.TICKET_ID AND T.VERSION = E.TICKET_VERSION
                     WHERE Q.VECTOR IS NOT NULL AND T.WORKSPACE_ID = :workspace
                         AND E.MODEL_NAME = :model
+                        AND
+            """ + LABEL_FILTER + """
                         AND (CAST(:type AS text) = '' OR T.CONTENT::jsonb->>'template' = :type)
                     ORDER BY E.EMBEDDING <#> Q.VECTOR
                     LIMIT 200
@@ -35,22 +41,24 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
                 ORDER BY TICKET_ID, SIMILARITY DESC, PASSAGE
             )
             """;
-    String SEMANTIC_MATCH = "LEFT JOIN SEMANTIC ON SEMANTIC.TICKET_ID = KT.ID\n";
+    String SEMANTIC_MATCH = "LEFT JOIN SEMANTIC ON SEMANTIC.TICKET_ID = T.ID\n";
     String SUMMARY_FIELDS =
             """
-            TICKET.ID, CONTENT::jsonb->>'title' AS TITLE,
+            T.ID, CONTENT::jsonb->>'title' AS TITLE,
             LEFT(CONTENT::jsonb->>'capture', 280) AS CAPTURE_PREVIEW,
             CONTENT::jsonb->>'template' AS DETAILS_TYPE,
-            AUTHOR_NAME, TICKET.CREATED_AT, CLASSIFICATION_STATUS, CAST(ATTRIBUTES AS text) AS ATTRIBUTES
+            AUTHOR_NAME, T.CREATED_AT, CLASSIFICATION_STATUS, CAST(ATTRIBUTES AS text) AS ATTRIBUTES, MANUAL_LABELS AS "manualLabels"
             """;
 
     @Query(value = "SELECT " + SUMMARY_FIELDS + """
-            FROM KNOWLEDGE_TICKET TICKET
+            FROM KNOWLEDGE_TICKET T
             WHERE WORKSPACE_ID = :workspace AND (CAST(:type AS text) = '' OR CONTENT::jsonb->>'template' = :type)
+              AND
+            """ + LABEL_FILTER + """
               AND (CAST(:cursorId AS bigint) IS NULL OR (CREATED_AT, ID) < (CAST(:cursorTime AS timestamptz), :cursorId))
             ORDER BY CREATED_AT DESC, ID DESC LIMIT :limit
             """, nativeQuery = true)
-    List<SummaryRow> browse(Long workspace, String type, Instant cursorTime, Long cursorId, int limit);
+    List<SummaryRow> browse(Long workspace, String type, String label, Instant cursorTime, Long cursorId, int limit);
 
     @Query(value = """
             WITH SEARCH_QUERY AS (SELECT plainto_tsquery('pg_catalog.english', :query) AS TERMS, CAST(NULLIF(:vector, '') AS vector(512)) AS VECTOR)
@@ -60,10 +68,17 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
                        (CASE WHEN to_tsvector('pg_catalog.english', CONTENT::jsonb->>'title')
                                   @@ TERMS THEN 1 ELSE 0 END)::double precision
                          + CASE WHEN SEARCH_DOCUMENT @@ TERMS THEN ts_rank(SEARCH_DOCUMENT, TERMS, 32) ELSE 0 END
+                         + CASE WHEN
+            """ + EXACT_LABEL_MATCH + """
+                                 THEN 0.3 ELSE 0 END
                          + coalesce(SEMANTIC.SIMILARITY, 0) * 0.55 AS RELEVANCE
-                FROM KNOWLEDGE_TICKET KT CROSS JOIN SEARCH_QUERY
+                FROM KNOWLEDGE_TICKET T CROSS JOIN SEARCH_QUERY
             """ + SEMANTIC_MATCH + """
-                WHERE WORKSPACE_ID = :workspace AND (SEARCH_DOCUMENT @@ TERMS OR SEMANTIC.PASSAGE IS NOT NULL)
+                WHERE WORKSPACE_ID = :workspace AND (SEARCH_DOCUMENT @@ TERMS OR SEMANTIC.PASSAGE IS NOT NULL OR
+            """ + EXACT_LABEL_MATCH + """
+                )
+                  AND
+            """ + LABEL_FILTER + """
                   AND (CAST(:type AS text) = '' OR CONTENT::jsonb->>'template' = :type)
             ), PAGE AS MATERIALIZED (
                 SELECT * FROM RANKED
@@ -77,10 +92,11 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
               CASE WHEN strpos(PREVIEW, '⟦match⟧') > 0
                    THEN LEFT(replace(PREVIEW, '⟦match⟧', ''), 280)
                    ELSE LEFT(PAGE.PASSAGE, 280) END AS MATCH_PREVIEW
-            FROM PAGE JOIN KNOWLEDGE_TICKET TICKET ON PAGE.ID = TICKET.ID
+            FROM PAGE JOIN KNOWLEDGE_TICKET T ON PAGE.ID = T.ID
             CROSS JOIN LATERAL (
                 SELECT ts_headline('pg_catalog.english',
-                    concat_ws(' ', CONTENT::jsonb->>'capture',
+                    concat_ws(' ', (SELECT string_agg(name, ', ') FROM jsonb_array_elements_text(MANUAL_LABELS::jsonb) AS label(name)),
+                        CONTENT::jsonb->>'capture',
             """ + DETAILS_TEXT + """
             ), PAGE.TERMS,
                     'StartSel=⟦match⟧, StopSel=⟦match⟧, MaxFragments=1, MinWords=8, MaxWords=25')
@@ -88,7 +104,7 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
             ) AS EXCERPT
             ORDER BY PAGE.RELEVANCE DESC, PAGE.CREATED_AT DESC, PAGE.ID DESC
             """, nativeQuery = true)
-    List<RankedRow> search(Long workspace, String query, String vector, String model, String type,
+    List<RankedRow> search(Long workspace, String query, String vector, String model, String type, String label, String exactLabel,
             Instant cursorTime, Long cursorId, Double cursorRank, int limit);
 
     @Query(value = """
@@ -98,17 +114,21 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
             )
             """ + SEMANTIC_CANDIDATES + """
             , CANDIDATES AS MATERIALIZED (
-            SELECT ID, CONTENT, CREATED_AT, TERMS, SEMANTIC.PASSAGE,
-               SEARCH_DOCUMENT @@ REQUIRED_TERMS AS COMPLETE_MATCH,
+            SELECT ID, CONTENT, MANUAL_LABELS, CREATED_AT, TERMS, SEMANTIC.PASSAGE,
+               (SEARCH_DOCUMENT @@ REQUIRED_TERMS OR coalesce(
+            """ + EXACT_LABEL_MATCH + """
+                 , false)) AS COMPLETE_MATCH,
                CASE WHEN SEARCH_DOCUMENT @@ TERMS THEN ts_rank(SEARCH_DOCUMENT, TERMS, 32) ELSE 0 END
                    + coalesce(SEMANTIC.SIMILARITY, 0) * 0.55 AS RELEVANCE
-            FROM KNOWLEDGE_TICKET KT CROSS JOIN SEARCH_QUERY
+            FROM KNOWLEDGE_TICKET T CROSS JOIN SEARCH_QUERY
             """ + SEMANTIC_MATCH + """
-            WHERE WORKSPACE_ID = :workspace AND (SEARCH_DOCUMENT @@ TERMS OR SEMANTIC.PASSAGE IS NOT NULL)
+            WHERE WORKSPACE_ID = :workspace AND (SEARCH_DOCUMENT @@ TERMS OR SEMANTIC.PASSAGE IS NOT NULL OR
+            """ + EXACT_LABEL_MATCH + """
+                )
             ORDER BY COMPLETE_MATCH DESC, RELEVANCE DESC, CREATED_AT DESC, ID DESC
             LIMIT :limit
             )
-            SELECT ID, CONTENT::jsonb->>'title' AS TITLE, CONTENT::jsonb->>'capture' AS CAPTURE,
+            SELECT ID, MANUAL_LABELS AS "manualLabels", CONTENT::jsonb->>'title' AS TITLE, CONTENT::jsonb->>'capture' AS CAPTURE,
             CASE WHEN PASSAGE IS NOT NULL THEN PASSAGE
                 WHEN length(BODY) <= 4200 THEN BODY ELSE
                LEFT(replace(ts_headline('pg_catalog.english', BODY, TERMS,
@@ -119,7 +139,7 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
              AS BODY) AS TEXT
             ORDER BY COMPLETE_MATCH DESC, RELEVANCE DESC, CREATED_AT DESC, ID DESC
             """, nativeQuery = true)
-    List<EvidenceRow> evidence(Long workspace, String question, String vector, String model, String type, int limit);
+    List<EvidenceRow> evidence(Long workspace, String question, String vector, String model, String type, String label, String exactLabel, int limit);
 
     @Query(value = "SELECT set_config('hnsw.iterative_scan', 'strict_order', true)", nativeQuery = true)
     String configureVectorScan();
@@ -133,6 +153,7 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
         Instant getCreatedAt();
         String getClassificationStatus();
         String getAttributes();
+        String getManualLabels();
     }
 
     interface RankedRow extends SummaryRow {
@@ -145,5 +166,6 @@ interface TicketSummaryQueries extends Repository<TicketEntity, Long> {
         String getTitle();
         String getCapture();
         String getDetails();
+        String getManualLabels();
     }
 }

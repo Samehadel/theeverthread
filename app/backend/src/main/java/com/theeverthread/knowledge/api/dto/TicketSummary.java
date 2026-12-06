@@ -15,4 +15,5 @@ public record TicketSummary(
         Instant createdAt,
         String classificationStatus,
         List<String> attributes,
+        List<String> manualLabels,
         @JsonInclude(JsonInclude.Include.NON_NULL) String matchPreview) {}

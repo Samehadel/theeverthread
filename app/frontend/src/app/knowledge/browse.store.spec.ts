@@ -15,6 +15,7 @@ const summary = {
   title: 'A useful insight',
   detailsType: 'Coding',
   attributes: [],
+  manualLabels: [],
 } as unknown as TicketSummary;
 describe('Workspace knowledge browsing session', () => {
   let store: InstanceType<typeof BrowseStore>;
@@ -131,6 +132,7 @@ describe('Workspace knowledge browsing session', () => {
       },
       classificationStatus: 'PENDING',
       attributes: [],
+      manualLabels: [],
     } as unknown as Ticket;
     store.updateTicket(edited);
     expect(store.items()[0]).toMatchObject({

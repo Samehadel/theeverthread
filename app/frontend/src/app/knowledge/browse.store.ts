@@ -11,12 +11,14 @@ import { catchError, EMPTY, pipe, switchMap, tap } from 'rxjs';
 import { AuthStore } from '../core/auth.store';
 import { KnowledgeApi } from './knowledge.api';
 import { Ticket, TicketSummary } from './knowledge.models';
+import { labelKey } from './manual-label-name';
 
 const initialState = {
   items: [] as TicketSummary[],
   mode: 'search' as 'search' | 'ask',
   query: '',
   detailsType: '',
+  label: '',
   nextCursor: null as string | null,
   initialized: false,
   loading: false,
@@ -54,6 +56,7 @@ export const BrowseStore = signalStore(
               store.detailsType(),
               operation.append ? store.nextCursor() : null,
               store.query(),
+              store.label(),
             )
             .pipe(
               tap((page) => {
@@ -89,15 +92,17 @@ export const BrowseStore = signalStore(
         }),
       ),
     );
-    function refresh(type?: string, query?: string) {
+    function refresh(type?: string, query?: string, label?: string) {
       ensureSession();
       type ??= store.detailsType();
       query ??= store.query();
+      label ??= store.label();
       generation++;
-      const changed = type !== store.detailsType() || query !== store.query();
+      const changed = type !== store.detailsType() || query !== store.query() || label !== store.label();
       patchState(store, {
         detailsType: type,
         query,
+        label,
         scroll: 0,
         ...(changed ? { items: [], nextCursor: null, initialized: false } : {}),
       });
@@ -107,6 +112,11 @@ export const BrowseStore = signalStore(
       clear,
       ensureSession,
       refresh,
+      invalidate() {
+        ensureSession();
+        generation++;
+        patchState(store, { items: [], nextCursor: null, initialized: false, loading: false, scroll: 0 });
+      },
       enter() {
         ensureSession();
         if (
@@ -145,8 +155,10 @@ export const BrowseStore = signalStore(
             .filter(
               (item) =>
                 item.id !== ticket.id ||
-                !store.detailsType() ||
-                store.detailsType() === ticket.content.template,
+                ((!store.detailsType() || store.detailsType() === ticket.content.template) &&
+                  (!store.label() || ticket.manualLabels?.some(
+                    (label) => labelKey(label) === labelKey(store.label()),
+                  ))),
             )
             .map((item) =>
               item.id === ticket.id
@@ -160,6 +172,7 @@ export const BrowseStore = signalStore(
                     detailsType: ticket.content.template,
                     classificationStatus: ticket.classificationStatus,
                     attributes: ticket.attributes,
+                    manualLabels: ticket.manualLabels,
                   }
                 : item,
             ),

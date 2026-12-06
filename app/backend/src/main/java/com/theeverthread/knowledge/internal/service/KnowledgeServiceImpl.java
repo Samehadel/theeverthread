@@ -37,6 +37,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
     private final KnowledgeAi ai;
     private final KnowledgeEmbeddings embeddings;
     private final AttributeCatalog catalog;
+    private final WorkspaceLabels labels;
 
     @Override
     @Transactional(readOnly = true)
@@ -46,12 +47,42 @@ public class KnowledgeServiceImpl implements KnowledgeService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<WorkspaceLabel> manualLabels(String email, Long workspaceId, boolean assigned) {
+        var account = identity.current(email, workspaceId);
+        return labels.names(account.workspaceId(), assigned);
+    }
+
+    @Override
+    @Transactional
+    public WorkspaceLabel createWorkspaceLabel(String email, Long workspaceId, WorkspaceLabel request) {
+        var account = identity.current(email, workspaceId);
+        return labels.register(account.workspaceId(), request);
+    }
+
+    @Override
+    @Transactional
+    public WorkspaceLabel updateWorkspaceLabel(String email, Long workspaceId, String name, WorkspaceLabel request) {
+        var account = identity.current(email, workspaceId);
+        return labels.update(account.workspaceId(), name, request);
+    }
+
+    @Override
+    @Transactional
+    public WorkspaceLabel deleteWorkspaceLabel(String email, Long workspaceId, String name) {
+        var account = identity.current(email, workspaceId);
+        return labels.delete(account.workspaceId(), name);
+    }
+
+    @Override
     @Transactional
     public TicketView create(String email, Long workspaceId, CreateTicketRequest request) {
         var account = identity.current(email, workspaceId);
         if (request == null || request.submissionId() == null)
             TicketRules.invalid("A submission ID is required.");
         TicketRules.validate(request.content());
+        var requestedLabels = WorkspaceLabels.normalize(request.manualLabels());
+        if (!requestedLabels.isEmpty()) labels.lockWorkspace(account.workspaceId());
         // Serialize simultaneous retries for this author/key; the unique constraint is a second
         // guard.
         tickets.lockSubmission(account.id() + ":" + request.submissionId());
@@ -59,7 +90,9 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         if (existing.isPresent()) {
             if (!existing.get().getWorkspaceId().equals(workspaceId)
                     || !mapper.content(existing.get().getSubmissionContent())
-                            .equals(request.content()))
+                            .equals(request.content())
+                    || !WorkspaceLabels.normalize(mapper.stringList(existing.get().getSubmissionLabels()))
+                            .keySet().equals(requestedLabels.keySet()))
                 throw new KnowledgeException(
                         409,
                         "SUBMISSION_CONFLICT",
@@ -74,6 +107,8 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         ticket.setSubmissionId(request.submissionId());
         ticket.setContent(json.writeValueAsString(request.content()));
         ticket.setSubmissionContent(ticket.getContent());
+        ticket.setManualLabels(json.writeValueAsString(requestedLabels.values()));
+        ticket.setSubmissionLabels(ticket.getManualLabels());
         ticket.setCreatedAt(clock.instant());
         ticket.setClassificationStatus("PENDING");
         ticket.setAttributes("[]");
@@ -86,12 +121,18 @@ public class KnowledgeServiceImpl implements KnowledgeService {
     @Transactional
     public TicketView update(String email, Long workspaceId, Long id, UpdateTicketRequest request) {
         var account = identity.current(email, workspaceId);
+        // A rename locks the catalog before updating affected ticket rows.
+        if (request != null && request.manualLabels() != null) labels.lockWorkspace(account.workspaceId());
         var ticket = editableTicket(id, account.workspaceId(), account.id());
         if (request == null || request.version() == null || request.version() < 0) {
             TicketRules.invalid("A valid ticket version is required.");
         }
         TicketRules.validate(request.content());
-        boolean unchanged = mapper.content(ticket.getContent()).equals(request.content());
+        boolean contentChanged = !mapper.content(ticket.getContent()).equals(request.content());
+        var requestedLabels = WorkspaceLabels.normalize(request.manualLabels());
+        boolean labelsChanged = request.manualLabels() != null
+                && !mapper.stringList(ticket.getManualLabels()).equals(List.copyOf(requestedLabels.values()));
+        boolean unchanged = !contentChanged && !labelsChanged;
         if (request.version() != ticket.getVersion()) {
             // A lost response can be retried safely without classifying the same content again.
             if (unchanged) {
@@ -106,9 +147,14 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         if (unchanged) {
             return mapper.view(ticket);
         }
-        ticket.setContent(json.writeValueAsString(request.content()));
+        if (labelsChanged) {
+            ticket.setManualLabels(json.writeValueAsString(requestedLabels.values()));
+        }
+        if (contentChanged) {
+            ticket.setContent(json.writeValueAsString(request.content()));
+            reclassify(ticket);
+        }
         ticket.setVersion(ticket.getVersion() + 1);
-        reclassify(ticket);
         return mapper.view(tickets.save(ticket));
     }
 
@@ -170,6 +216,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
             Long workspaceId,
             String query,
             String detailsType,
+            String label,
             Integer limit,
             String encodedCursor) {
         var account = identity.current(email, workspaceId);
@@ -185,21 +232,34 @@ public class KnowledgeServiceImpl implements KnowledgeService {
             TicketRules.invalid("Choose a supported Details type.");
         if (limit != null && limit < 1) TicketRules.invalid("Page size must be positive.");
         int size = limit == null ? 20 : Math.min(limit, 50);
-        var cursor = TicketCursor.decode(encodedCursor, type, account.workspaceId(), terms);
-        if (!terms.isEmpty()) return rankedPage(account.workspaceId(), terms, type, cursor, size);
-        var rows = summaries.browse(account.workspaceId(), type, cursor, size + 1);
+        var labelName = WorkspaceLabels.filterName(label);
+        var labelKey = labelName == null ? null : WorkspaceLabels.key(labelName);
+        var cursor = TicketCursor.decode(encodedCursor, type, account.workspaceId(), terms, labelKey);
+        var labelFilter = labelMatch(labelName);
+        if (!terms.isEmpty()) {
+            return rankedPage(account.workspaceId(), terms, type, labelKey, labelFilter, cursor, size);
+        }
+        var rows = summaries.browse(account.workspaceId(), type, labelFilter, cursor, size + 1);
         var items = rows.stream().limit(size).toList();
         String next = null;
         if (rows.size() > size) {
             var last = items.getLast();
-            next = TicketCursor.browse(last.createdAt(), last.id(), type).encode();
+            next = TicketCursor.browse(last.createdAt(), last.id(), type, account.workspaceId(), labelKey)
+                    .encode();
         }
         return new TicketPage(items, next);
     }
 
+    private String labelMatch(String name) {
+        return name == null ? "" : json.writeValueAsString(List.of(name));
+    }
+
     private TicketPage rankedPage(
-            Long workspaceId, String terms, String type, TicketCursor cursor, int size) {
-        var rows = summaries.search(workspaceId, terms, embeddings.query(terms), type, cursor, size + 1);
+            Long workspaceId, String terms, String type, String labelKey, String labelFilter,
+            TicketCursor cursor, int size) {
+        var exactLabel = labelMatch(WorkspaceLabels.queryName(terms));
+        var rows = summaries.search(
+                workspaceId, terms, embeddings.query(terms), type, labelFilter, exactLabel, cursor, size + 1);
         var items =
                 rows.stream()
                         .limit(size)
@@ -215,6 +275,7 @@ public class KnowledgeServiceImpl implements KnowledgeService {
                                     type,
                                     workspaceId,
                                     terms,
+                                    labelKey,
                                     rows.get(size - 1).relevance())
                             .encode();
         }
@@ -232,15 +293,9 @@ public class KnowledgeServiceImpl implements KnowledgeService {
             throw new KnowledgeException(
                     400, "INVALID_QUESTION", "Enter a question of at most 1000 characters.");
         }
-        var tickets = summaries.evidence(account.workspaceId(), question, embeddings.query(question), MAX_EVIDENCE_TICKETS);
+        var tickets = retrievalEvidence(account.workspaceId(), question);
         if (tickets.isEmpty()) return new AskView(null, List.of());
-        var evidence =
-                tickets.stream()
-                        .map(
-                                ticket ->
-                                        new KnowledgeAi.Evidence(
-                                                ticket.title(), ticket.capture(), ticket.details()))
-                        .toList();
+        var evidence = answerEvidence(tickets);
         AskView response;
         try {
             response = citedAnswer(ai.answer(question, evidence), tickets);
@@ -263,14 +318,12 @@ public class KnowledgeServiceImpl implements KnowledgeService {
                 || question.indexOf(0) >= 0) {
             throw new KnowledgeException(400, "INVALID_QUESTION", "Enter a question of at most 1000 characters.");
         }
-        var tickets = summaries.evidence(account.workspaceId(), question, embeddings.query(question), MAX_EVIDENCE_TICKETS);
+        var tickets = retrievalEvidence(account.workspaceId(), question);
         if (tickets.isEmpty()) {
             emit.accept(new AskStreamEvent(null, new AskView(null, List.of()), null));
             return;
         }
-        var evidence = tickets.stream()
-                .map(ticket -> new KnowledgeAi.Evidence(ticket.title(), ticket.capture(), ticket.details()))
-                .toList();
+        var evidence = answerEvidence(tickets);
         var header = new StringBuilder();
         var answer = new StringBuilder();
         List<Integer> sources = null;
@@ -311,6 +364,18 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         emit.accept(new AskStreamEvent(null,
                 citedAnswer(new KnowledgeAi.Answer(answer.toString(), sources == null ? List.of() : sources), tickets),
                 null));
+    }
+
+    private List<TicketSummaryRepository.Evidence> retrievalEvidence(Long workspaceId, String question) {
+        var exactLabel = labelMatch(WorkspaceLabels.queryName(question));
+        return summaries.evidence(workspaceId, question, embeddings.query(question), exactLabel, MAX_EVIDENCE_TICKETS);
+    }
+
+    private static List<KnowledgeAi.Evidence> answerEvidence(List<TicketSummaryRepository.Evidence> tickets) {
+        return tickets.stream()
+                .map(ticket -> new KnowledgeAi.Evidence(
+                        ticket.title(), ticket.capture(), ticket.details(), ticket.manualLabels()))
+                .toList();
     }
 
     private AskView citedAnswer(

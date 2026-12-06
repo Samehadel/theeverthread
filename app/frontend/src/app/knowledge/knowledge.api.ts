@@ -13,11 +13,34 @@ import {
   AskResult,
   Ticket,
   TicketPageResult,
+  WorkspaceLabel,
+  WorkspaceLabelColor,
+  workspaceLabelColors,
   TicketContent,
   Refinement,
   RefinementField,
   RefinementMode,
 } from './knowledge.models';
+
+/** Servers from before label colors returned plain names. Normalize both forms before rendering. */
+function decodeManualLabels(value: unknown): WorkspaceLabel[] {
+  if (!Array.isArray(value)) throw new Error('Invalid workspace label response');
+
+  return value.map((entry: unknown) => {
+    if (typeof entry === 'string' && entry.trim()) {
+      return { name: entry, color: null };
+    }
+    if (!entry || typeof entry !== 'object' || !('name' in entry) ||
+        typeof entry.name !== 'string' || !entry.name.trim()) {
+      throw new Error('Invalid workspace label');
+    }
+    const color = 'color' in entry
+      ? workspaceLabelColors.find((choice) => choice === entry.color) ?? null
+      : null;
+    return { name: entry.name, color };
+  });
+}
+
 @Injectable({ providedIn: 'root' })
 export class KnowledgeApi {
   private readonly http = inject(HttpClient);
@@ -30,11 +53,38 @@ export class KnowledgeApi {
       }>('/api/knowledge/tickets/attributes')
       .pipe(map((response) => response.data));
   }
-  browse(detailsType: string, cursor: string | null, query = '') {
+  manualLabels(assigned = false) {
+    return this.http
+      .get<{ data: unknown }>('/api/knowledge/tickets/labels', {
+        params: assigned ? { assigned: true } : {},
+      })
+      .pipe(map((response) => decodeManualLabels(response?.data)));
+  }
+  createWorkspaceLabel(name: string, color: WorkspaceLabelColor, workspaceId: string) {
+    return this.post<WorkspaceLabel>('/api/knowledge/tickets/labels', { name, color }, workspaceId);
+  }
+  updateWorkspaceLabel(previous: string, name: string, color: WorkspaceLabelColor, workspaceId: string) {
+    return this.post<WorkspaceLabel>(
+      '/api/knowledge/tickets/labels?name=' + encodeURIComponent(previous),
+      { name, color },
+      workspaceId,
+      'PUT',
+    );
+  }
+  deleteWorkspaceLabel(name: string, workspaceId: string) {
+    return this.post<WorkspaceLabel>(
+      '/api/knowledge/tickets/labels?name=' + encodeURIComponent(name),
+      null,
+      workspaceId,
+      'DELETE',
+    );
+  }
+  browse(detailsType: string, cursor: string | null, query = '', label = '') {
     const params: Record<string, string> = {};
     if (detailsType) params['detailsType'] = detailsType;
     if (cursor) params['cursor'] = cursor;
     if (query) params['q'] = query;
+    if (label) params['label'] = label;
     return this.http
       .get<{ data: TicketPageResult }>('/api/knowledge/tickets', { params })
       .pipe(map((response) => response.data));
@@ -120,10 +170,10 @@ export class KnowledgeApi {
       })
       .pipe(map((r) => r.data));
   }
-  create(submissionId: string, content: TicketContent, workspaceId: string) {
+  create(submissionId: string, content: TicketContent, workspaceId: string, manualLabels?: string[]) {
     return this.post<Ticket>(
       '/api/knowledge/tickets',
-      { submissionId, content },
+      { submissionId, content, manualLabels },
       workspaceId,
     );
   }
@@ -132,10 +182,11 @@ export class KnowledgeApi {
     version: number,
     content: TicketContent,
     workspaceId: string,
+    manualLabels?: string[],
   ) {
     return this.post<Ticket>(
       `/api/knowledge/tickets/${id}`,
-      { version, content },
+      { version, content, manualLabels },
       workspaceId,
       'PUT',
     );

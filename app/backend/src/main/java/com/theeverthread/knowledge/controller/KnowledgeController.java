@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -32,9 +33,10 @@ public class KnowledgeController {
             @RequestHeader("X-Workspace-Id") Long workspaceId,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String detailsType,
+            @RequestParam(required = false) String label,
             @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String cursor) {
-        return knowledge.search(principal.getName(), workspaceId, q, detailsType, limit, cursor);
+        return knowledge.search(principal.getName(), workspaceId, q, detailsType, label, limit, cursor);
     }
 
     @PostMapping(value = "/ask", headers = "X-Ask-Stream!=1")
@@ -74,6 +76,39 @@ public class KnowledgeController {
                 emit.accept(new AskStreamEvent(null, null, "Workspace answers are unavailable right now. Try again."));
             }
         };
+    }
+
+    @GetMapping("/labels")
+    public List<WorkspaceLabel> manualLabels(
+            Principal principal,
+            @RequestHeader("X-Workspace-Id") Long workspaceId,
+            @RequestParam(defaultValue = "false") boolean assigned) {
+        return knowledge.manualLabels(principal.getName(), workspaceId, assigned);
+    }
+
+    @PostMapping("/labels")
+    public WorkspaceLabel createWorkspaceLabel(
+            Principal principal,
+            @RequestHeader("X-Workspace-Id") Long workspaceId,
+            @RequestBody WorkspaceLabel request) {
+        return knowledge.createWorkspaceLabel(principal.getName(), workspaceId, request);
+    }
+
+    @PutMapping("/labels")
+    public WorkspaceLabel updateWorkspaceLabel(
+            Principal principal,
+            @RequestHeader("X-Workspace-Id") Long workspaceId,
+            @RequestParam String name,
+            @RequestBody WorkspaceLabel request) {
+        return knowledge.updateWorkspaceLabel(principal.getName(), workspaceId, name, request);
+    }
+
+    @DeleteMapping("/labels")
+    public WorkspaceLabel deleteWorkspaceLabel(
+            Principal principal,
+            @RequestHeader("X-Workspace-Id") Long workspaceId,
+            @RequestParam String name) {
+        return knowledge.deleteWorkspaceLabel(principal.getName(), workspaceId, name);
     }
 
     @GetMapping("/attributes")

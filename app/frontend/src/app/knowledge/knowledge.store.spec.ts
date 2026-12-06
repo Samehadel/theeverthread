@@ -11,6 +11,7 @@ const ticket = {
   content: { title: 'Published', details: [] },
   classificationStatus: 'PENDING',
   attributes: [],
+  manualLabels: [],
 };
 describe('Published ticket refresh', () => {
   let store: InstanceType<typeof KnowledgeStore>;
