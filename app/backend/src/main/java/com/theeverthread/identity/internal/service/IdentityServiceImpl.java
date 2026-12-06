@@ -232,6 +232,16 @@ public class IdentityServiceImpl implements IdentityService {
 
     @Override
     @Transactional(readOnly = true)
+    public AccountView activeAccount(Long id) {
+        var account = accounts.findById(id)
+                .filter(AccountEntity::isActive)
+                .orElseThrow(() -> new IdentityException(
+                        403, "ACCOUNT_ACCESS_DENIED", "This Everthread account is unavailable."));
+        return workspaces.view(account, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public AccountView current(String email, Long workspaceId) {
         var membership = workspaces.require(email, workspaceId, false);
         return workspaces.view(membership.getAccount(), workspaceId);

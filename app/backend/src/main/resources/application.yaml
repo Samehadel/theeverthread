@@ -3,6 +3,16 @@ spring:
     async:
       request-timeout: 55s
   ai:
+    mcp:
+      server:
+        enabled: ${theeverthread.mcp.enabled}
+        protocol: STATELESS
+        name: The Everthread
+        tool-callback-converter: false
+        capabilities:
+          resource: false
+          prompt: false
+          completion: false
     openai:
       api-key: ${OPENAI_API_KEY:unconfigured}
       timeout: 45s
@@ -74,6 +84,9 @@ management:
           include: readinessState,db
 
 theeverthread:
+  mcp:
+    enabled: ${THEEVERTHREAD_MCP_ENABLED:false}
+    issuer: ${MCP_OAUTH_ISSUER:}
   knowledge:
     embeddings:
       enabled: ${THEEVERTHREAD_KNOWLEDGE_EMBEDDINGS_ENABLED:false}

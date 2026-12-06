@@ -1,0 +1,54 @@
+<ng-container *transloco="let t">
+  <header class="top">
+    <nav class="wrap" [attr.aria-label]="t('knowledge.chatReview.navigation')">
+      <a class="brand" routerLink="/knowledge"
+        >theeverthread<span class="text-[var(--accent)]">.</span></a
+      >
+    </nav>
+  </header>
+  <main id="main" class="wrap knowledge-ticket" tabindex="-1">
+    <h1>{{ t('knowledge.chatReview.title') }}</h1>
+    @if (loading()) {
+      <p appLoadingStatus appearance="document">{{ t('knowledge.loading') }}</p>
+    }
+    @if (error(); as message) {
+      <div class="knowledge-load-error" role="alert">{{ t(message) }}</div>
+      @if (!review() && message === 'knowledge.chatReview.error') {
+        <button class="button secondary" type="button" (click)="load()">
+          {{ t('identity.retry') }}
+        </button>
+      }
+    }
+    @if (published(); as url) {
+      <p class="knowledge-success" role="status">{{ t('knowledge.success') }}</p>
+      <a class="button primary" [href]="url">{{ t('knowledge.chatReview.open') }}</a>
+    } @else if (review(); as result) {
+      @if (result.draft; as draft) {
+        <article class="knowledge-card">
+          <p class="eyebrow">{{ t('knowledge.chatReview.workspace') }}</p>
+          <p>{{ result.workspaceName }} <span class="knowledge-ticket-meta">(#{{ result.workspaceId }})</span></p>
+          <h2 class="whitespace-pre-wrap break-words">{{ draft.content.title }}</h2>
+          <h3>{{ t('knowledge.chatReview.capture') }}</h3>
+          <p class="knowledge-ticket-capture whitespace-pre-wrap break-words">{{ draft.content.capture }}</p>
+          <h3>{{ t('knowledge.chatReview.details') }}</h3>
+          <app-details-view [blocks]="draft.content.details" />
+          @if (draft.manualLabels.length) {
+            <h3>{{ t('knowledge.chatReview.labels') }}</h3>
+            <ul class="knowledge-manual-labels">
+              @for (label of draft.manualLabels; track label) {
+                <li class="knowledge-manual-label">{{ label }}</li>
+              }
+            </ul>
+          }
+          <div class="mt-6 flex flex-wrap items-center gap-3">
+            <button appLoadingButton class="button primary" type="button"
+              (click)="publish()" [loading]="publishing()" [disabled]="publishing()">
+              {{ t('knowledge.chatReview.publish') }}
+            </button>
+            <a class="button secondary" routerLink="/knowledge">{{ t('knowledge.chatReview.cancel') }}</a>
+          </div>
+        </article>
+      }
+    }
+  </main>
+</ng-container>

@@ -6,6 +6,7 @@ export const workspaceInterceptor: HttpInterceptorFn = (request, next) => {
   if (
     !request.headers.has('X-Workspace-Id') &&
     id &&
+    !request.url.startsWith('/api/knowledge/chat-reviews/') &&
     /^\/api\/(knowledge|invitations)(\/|$)/.test(request.url)
   ) {
     request = request.clone({ setHeaders: { 'X-Workspace-Id': id } });

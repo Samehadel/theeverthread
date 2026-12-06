@@ -11,6 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { LoadingService } from './core/loading.service';
+import { clearKnowledgeReturn } from './core/knowledge-return';
 import { WorkspaceShell } from './workspace/workspace-shell';
 
 @Component({
@@ -27,6 +28,8 @@ export class App {
     inject(Router)
       .events.pipe(takeUntilDestroyed())
       .subscribe((event) => {
+        if (event instanceof NavigationEnd)
+          clearKnowledgeReturn(event.urlAfterRedirects);
         if (event instanceof NavigationStart) {
           navigation.set(event.id, this.loading.begin());
         } else if (

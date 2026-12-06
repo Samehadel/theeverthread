@@ -266,6 +266,23 @@
     "noMembersHint": "Colleagues will appear here after completing registration."
   },
   "knowledge": {
+    "chatReview": {
+      "navigation": "Main navigation",
+      "title": "Review ticket from chat",
+      "workspace": "Destination workspace",
+      "capture": "Capture",
+      "details": "Details",
+      "labels": "Suggested labels",
+      "publish": "Publish ticket",
+      "cancel": "Cancel",
+      "open": "Open ticket",
+      "accessDenied": "You no longer have access to the destination workspace.",
+      "unavailable": "This draft is unavailable. Sign in with the Everthread account you connected in chat.",
+      "expired": "This draft expired. Start a new submission from your chat.",
+      "invalid": "This draft contains invalid content. Revise it in your chat and start a new submission.",
+      "conflict": "This submission already used different ticket content. Start a new submission from your chat.",
+      "error": "Everthread could not complete the request. Try again."
+    },
     "edit": "Edit ticket",
     "beforeSave": "Before you save",
     "editAttributes": "Automatic attributes are refreshed when the ticket text changes.",
