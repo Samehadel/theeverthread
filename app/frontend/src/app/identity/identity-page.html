@@ -297,7 +297,29 @@
               {{ t("identity.working") }}
             </p>
           }
-          @if (isRegistration && !store.pending()) {
+          @if ((isRegistration || mode === "login") && keycloak() === null) {
+            @if (authModeFailed()) {
+              <p role="alert">{{ t("identity.unavailable") }}</p>
+              <button type="button" class="button secondary" (click)="loadMode()">
+                {{ t("identity.retry") }}
+              </button>
+            } @else {
+              <p appLoadingStatus>{{ t("identity.working") }}</p>
+            }
+          }
+          @if ((isRegistration || mode === "login") && keycloak()) {
+            @if (oidcStatus === "failed") {
+              <p role="alert" class="form-alert">{{ t("identity.oidcFailed") }}</p>
+            }
+            <a class="button register-submit"
+               [href]="isRegistration ? '/api/auth/login?signup=true' : '/api/auth/login'">
+              {{ t(isRegistration ? "individual.signup" : "identity.login") }}
+            </a>
+            @if (mode === "login") {
+              <a class="text-link" routerLink="/signup">{{ t("individual.signup") }}</a>
+            }
+          }
+          @if (keycloak() === false && isRegistration && !store.pending()) {
             <p class="form-intro">
               {{
                 t(mode === "signup" ? "individual.formIntro" : "identity.intro")
@@ -475,7 +497,7 @@
               </p>
             }
           }
-          @if (mode === "login") {
+          @if (mode === "login" && keycloak() === false) {
             <p class="form-intro">{{ t("identity.loginIntro") }}</p>
 
             <form
@@ -551,7 +573,7 @@
             (mode === "verify" &&
               !store.verified() &&
               (invalidFragment() || store.errorCode())) ||
-            mode === "login"
+            (mode === "login" && keycloak() === false)
           ) {
             <details class="verification-recovery" [open]="mode !== 'login'">
               <summary>{{ t("identity.resendTitle") }}</summary>

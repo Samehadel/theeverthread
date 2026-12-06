@@ -5,6 +5,7 @@ import com.theeverthread.identity.api.service.IdentityService;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -16,6 +17,9 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.*;
 import org.springframework.security.crypto.password.*;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.web.authentication.session.*;
 import org.springframework.security.web.context.*;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -88,8 +92,19 @@ class SecurityConfiguration {
             RefreshSessions refresh,
             IdentityService identity,
             SocialLoginHandler socialLogin,
-            SocialOidcUsers socialOidcUsers)
+            SocialOidcUsers socialOidcUsers,
+            ClientRegistrationRepository registrations,
+            ObjectProvider<KeycloakBrowser> keycloakBrowser,
+            ObjectProvider<KeycloakSettings> keycloakSettings)
             throws Exception {
+        var keycloak = keycloakBrowser.getIfAvailable();
+        var settings = keycloakSettings.getIfAvailable();
+        String authorizationPath = "/api/auth/oauth/authorize";
+        var resolver = authorizationResolver(registrations, authorizationPath, settings);
+        if (keycloak != null) {
+            http.addFilterBefore(keycloak.sessionFilter(), CsrfFilter.class)
+                    .authorizeHttpRequests(auth -> auth.requestMatchers("/api/auth/social/**").denyAll());
+        }
         return http.sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .securityContext(context -> context.securityContextRepository(contexts))
@@ -105,24 +120,29 @@ class SecurityConfiguration {
                 .oauth2Login(
                         oauth ->
                                 oauth.loginPage("/login")
-                                        .securityContextRepository(
-                                                new NullSecurityContextRepository())
+                                        .securityContextRepository(keycloak == null
+                                                ? new NullSecurityContextRepository() : contexts)
                                         .authorizationEndpoint(
                                                 endpoint ->
-                                                        endpoint.baseUri(
-                                                                "/api/auth/oauth/authorize"))
+                                                        endpoint.authorizationRequestResolver(resolver))
                                         .redirectionEndpoint(
                                                 endpoint ->
                                                         endpoint.baseUri(
                                                                 "/api/auth/oauth/callback/*"))
                                         .userInfoEndpoint(
                                                 endpoint ->
-                                                        endpoint.oidcUserService(socialOidcUsers))
-                                        .successHandler(socialLogin)
-                                        .failureHandler(
-                                                (request, response, failure) ->
-                                                        response.sendRedirect(
-                                                                "/login?social=PROVIDER_AUTHENTICATION_FAILED")))
+                                                        endpoint.oidcUserService(
+                                                                keycloak == null ? socialOidcUsers : keycloak::load))
+                                        .successHandler(keycloak == null ? socialLogin
+                                                : (request, response, authentication) ->
+                                                        browserRedirect(response, "/login?oidc=success"))
+                                        .failureHandler((request, response, failure) -> {
+                                            if (keycloak == null) {
+                                                response.sendRedirect("/login?social=PROVIDER_AUTHENTICATION_FAILED");
+                                            } else {
+                                                browserRedirect(response, "/login?oidc=failed");
+                                            }
+                                        }))
                 .authorizeHttpRequests(
                         auth ->
                                 auth.requestMatchers(
@@ -132,6 +152,8 @@ class SecurityConfiguration {
                                                 "/actuator/health/liveness",
                                                 "/actuator/health/readiness",
                                                 "/api/auth/csrf",
+                                                "/api/auth/mode",
+                                                "/api/auth/login",
                                                 "/api/auth/social/providers",
                                                 "/api/auth/social/pending",
                                                 "/api/auth/oauth/authorize/*",
@@ -199,8 +221,13 @@ class SecurityConfiguration {
                                                     refresh.write(response, null);
                                                 })
                                         .logoutSuccessHandler(
-                                                (request, response, auth) ->
-                                                        response.setStatus(204)))
+                                                (request, response, auth) -> {
+                                                    if (settings != null) {
+                                                        response.setHeader("X-Logout-Location", settings.logoutLocation());
+                                                    }
+                                                    response.setStatus(204);
+                                                }))
+
                 .exceptionHandling(
                         errors ->
                                 errors.authenticationEntryPoint(
@@ -209,7 +236,8 @@ class SecurityConfiguration {
                                                                 response,
                                                                 mapper,
                                                                 401,
-                                                                "AUTHENTICATION_REQUIRED",
+                                                                keycloak == null ? "AUTHENTICATION_REQUIRED"
+                                                                        : "OIDC_AUTHENTICATION_REQUIRED",
                                                                 "Please log in to continue."))
                                         .accessDeniedHandler(
                                                 (request, response, exception) ->
@@ -222,6 +250,43 @@ class SecurityConfiguration {
                                                                         : "ACCESS_DENIED",
                                                                 "Access is denied.")))
                 .build();
+    }
+
+    private org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver
+            authorizationResolver(ClientRegistrationRepository registrations, String path,
+                                  KeycloakSettings keycloak) {
+        var resolver = new DefaultOAuth2AuthorizationRequestResolver(registrations, path);
+        if (keycloak == null) return resolver;
+        return new org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver() {
+            @Override
+            public OAuth2AuthorizationRequest resolve(jakarta.servlet.http.HttpServletRequest request) {
+                return registrationPage(request, resolver.resolve(request));
+            }
+
+            @Override
+            public OAuth2AuthorizationRequest resolve(jakarta.servlet.http.HttpServletRequest request, String id) {
+                return registrationPage(request, resolver.resolve(request, id));
+            }
+
+            private OAuth2AuthorizationRequest registrationPage(jakarta.servlet.http.HttpServletRequest request,
+                                                                 OAuth2AuthorizationRequest authorization) {
+                if (authorization == null || !"true".equals(request.getParameter("signup"))) {
+                    return authorization;
+                }
+                return OAuth2AuthorizationRequest.from(authorization)
+                        .authorizationUri(keycloak.issuer() + KeycloakSettings.OIDC + "/registrations")
+                        .authorizationRequestUri(authorization.getAuthorizationRequestUri().replace(
+                                keycloak.issuer() + KeycloakSettings.OIDC + "/auth?",
+                                keycloak.issuer() + KeycloakSettings.OIDC + "/registrations?"))
+                        .build();
+            }
+        };
+    }
+
+    private void browserRedirect(HttpServletResponse response, String location) {
+        // Keep the public origin when the frontend proxy forwards an internal Host header.
+        response.setStatus(HttpServletResponse.SC_FOUND);
+        response.setHeader("Location", location);
     }
 
     private void failure(

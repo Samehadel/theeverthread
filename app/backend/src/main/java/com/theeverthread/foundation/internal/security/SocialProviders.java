@@ -12,7 +12,10 @@ import java.util.*;
 public class SocialProviders {
     @Bean
     org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository
-            ephemeralProviderClients() {
+            providerClients(org.springframework.beans.factory.ObjectProvider<KeycloakSettings> keycloak) {
+        if (keycloak.getIfAvailable() != null) {
+            return new org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository();
+        }
         return new org.springframework.security.oauth2.client.web
                 .OAuth2AuthorizedClientRepository() {
             @Override
@@ -41,7 +44,27 @@ public class SocialProviders {
     }
 
     @Bean
-    ClientRegistrationRepository socialRegistrations(Environment configuration) {
+    ClientRegistrationRepository socialRegistrations(
+            Environment configuration, org.springframework.beans.factory.ObjectProvider<KeycloakSettings> keycloak) {
+        var settings = keycloak.getIfAvailable();
+        if (settings != null) {
+            var registration = ClientRegistration.withRegistrationId(KeycloakSettings.BROWSER)
+                    .clientId(KeycloakSettings.BROWSER)
+                    .clientSecret(settings.secret())
+                    .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                    .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                    .clientSettings(ClientRegistration.ClientSettings.builder().requireProofKey(true).build())
+                    .redirectUri(settings.origin() + "/api/auth/oauth/callback/" + KeycloakSettings.BROWSER)
+                    .scope("openid", "profile", "email")
+                    .issuerUri(settings.issuer())
+                    .authorizationUri(settings.issuer() + KeycloakSettings.OIDC + "/auth")
+                    .tokenUri(settings.transport() + KeycloakSettings.OIDC + "/token")
+                    .jwkSetUri(settings.transport() + KeycloakSettings.OIDC + "/certs")
+                    .userNameAttributeName("sub")
+                    .clientName("Keycloak")
+                    .build();
+            return new InMemoryClientRegistrationRepository(registration);
+        }
         var registrations = new HashMap<String, ClientRegistration>();
         for (String provider : List.of("linkedin", "facebook")) {
             String prefix = "theeverthread.oauth." + provider + ".";

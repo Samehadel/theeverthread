@@ -23,13 +23,15 @@ public class SessionController {
     private final IdentityService identity;
     private final RefreshSessions refresh;
     private final java.time.Clock clock;
+    private final AuthMode authMode;
 
     public SessionController(
             AuthenticationManager authentication,
             SessionLogin login,
             IdentityService identity,
             RefreshSessions refresh,
-            java.time.Clock clock) {
+            java.time.Clock clock, AuthMode authMode) {
+        this.authMode = authMode;
         this.clock = clock;
         this.refresh = refresh;
         this.authentication = authentication;
@@ -48,11 +50,28 @@ public class SessionController {
         return new CsrfView(token.getToken(), token.getHeaderName());
     }
 
+    @GetMapping("/mode")
+    public AuthMode.View mode(HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        return new AuthMode.View(authMode.keycloak());
+    }
+
+    @GetMapping("/login")
+    public void startLogin(@RequestParam(defaultValue = "false") boolean signup,
+                           HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        response.setStatus(HttpServletResponse.SC_FOUND);
+        response.setHeader("Location", authMode.keycloak()
+                ? "/api/auth/oauth/authorize/theeverthread-browser" + (signup ? "?signup=true" : "")
+                : signup ? "/signup" : "/login");
+    }
+
     @PostMapping("/login")
     public AccountView login(
             @Valid @RequestBody LoginRequest body,
             HttpServletRequest request,
             HttpServletResponse response) {
+        authMode.requireLegacy();
         try {
             var principal =
                     authentication.authenticate(
@@ -74,6 +93,9 @@ public class SessionController {
 
     @PostMapping("/refresh")
     public AccountView refresh(HttpServletRequest request, HttpServletResponse response) {
+        if (authMode.keycloak()) {
+            throw new IdentityException(401, "SESSION_EXPIRED", "Sign in again through Keycloak.");
+        }
         var grant = refresh.consume(request);
         if (grant == null) {
             refresh.write(response, null);
