@@ -87,6 +87,11 @@ theeverthread:
       api-version: ${FACEBOOK_API_VERSION:v23.0}
   auth:
     refresh-lifetime: ${REFRESH_TOKEN_LIFETIME:14d}
+    keycloak:
+      enabled: ${KEYCLOAK_ENABLED:false}
+      issuer: ${KEYCLOAK_ISSUER:}
+      backchannel: ${KEYCLOAK_BACKCHANNEL:}
+      browser-secret: ${KEYCLOAK_BROWSER_SECRET:}
   registration:
     public-origin: ${PUBLIC_ORIGIN:http://127.0.0.1:4200}
   email:

@@ -74,6 +74,8 @@ for (const viewport of [
             status: 401,
             json: { data: null, error: { code: 'AUTHENTICATION_REQUIRED' } },
           });
+        } else if (pathname === '/api/auth/mode') {
+          await route.fulfill({ json: { data: { keycloak: false }, error: null } });
         } else if (pathname === '/api/auth/csrf') {
           await route.fulfill({
             json: { data: { token: 'csrf', headerName: 'X-CSRF-TOKEN' } },

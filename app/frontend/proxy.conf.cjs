@@ -7,4 +7,5 @@ const backend = {
 module.exports = {
   '/api/**': backend,
   '/actuator/**': backend,
+  '/.well-known/oauth-protected-resource': backend,
 };
