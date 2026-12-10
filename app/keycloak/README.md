@@ -44,6 +44,16 @@ Use the [production Compose overlay](../../deploy/aws/compose.keycloak.yaml) wit
 
 Before enabling the application overlay, start only the Keycloak service and verify OIDC discovery, TLS, email delivery, origin and callback settings, and administrator access. After the rehearsal and account migration, enable the overlay for deployments with `/opt/theeverthread/keycloak.enabled`. The deployment script includes it for subsequent releases. Start all application instances with the same authentication mode.
 
+### Keycloak on a separate host
+
+Install `deploy/aws/deploy.sh` and `deploy/aws/compose.keycloak-remote.yaml` under `/opt/theeverthread` on the application host. Set `KEYCLOAK_ORIGIN=https://auth.theeverthread.com` and the browser client secret in the app's `secrets.env`. The secret must match the browser client configured in the Keycloak realm. The remote overlay configures only the app backend.
+
+Use the [app host env example](../../deploy/aws/secrets.env.example) as an addendum to its existing `secrets.env`. Keep the database, SMTP and bootstrap admin values in the dedicated host's [Keycloak env file](../../deploy/aws/keycloak/keycloak.env.example). Its Compose config sets the trusted proxy to the Docker bridge gateway.
+
+On the dedicated host, install the [standalone Compose file](../../deploy/aws/keycloak/compose.yaml) and the realm JSON under `/opt/theeverthread-keycloak`. Install the [HTTP virtual host](../../deploy/aws/keycloak/nginx-http.conf) and [HTTPS virtual host](../../deploy/aws/keycloak/nginx-https.conf) under `/etc/nginx/conf.d`. Enable the HTTPS virtual host after issuing the certificate for `auth.theeverthread.com` using the ACME webroot `/var/lib/letsencrypt`. Public DNS for that hostname points to the dedicated host's Elastic IP. The Keycloak HTTP port binds to loopback and Nginx serves public HTTPS.
+
+Verify discovery and test signup, login, verification email, password reset, and logout against the separate host before production cutover. Complete the account linking steps below. To activate this mode, create `/opt/theeverthread/keycloak.remote.enabled` and run the usual application deployment. The same-host marker `keycloak.enabled` must be absent. For rollback, remove the remote marker and redeploy the app with the base Compose configuration.
+
 ## Existing accounts and rollback
 
 1. Rehearse on restored copies of the application database and Keycloak database. Inventory active and pending accounts. Pause new legacy registrations near cutover and resolve pending verification links before the switch. Coordinate any remaining pending accounts with support before enabling Keycloak. Keep application and Keycloak backups under the usual data retention policy.

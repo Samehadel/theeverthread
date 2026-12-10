@@ -1,0 +1,7 @@
+services:
+  backend:
+    environment:
+      KEYCLOAK_ENABLED: "true"
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      KEYCLOAK_ISSUER: ${KEYCLOAK_ORIGIN:?Set the HTTPS Keycloak origin}/realms/everthread
+      KEYCLOAK_BROWSER_SECRET: ${KEYCLOAK_BROWSER_SECRET:?Set KEYCLOAK_BROWSER_SECRET}
