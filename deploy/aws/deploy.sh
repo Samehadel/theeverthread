@@ -20,7 +20,13 @@ compose() {
   if [[ -f /opt/theeverthread/monitoring.enabled ]]; then
     overlays+=(-f /home/ubuntu/monitoring/backend.compose.yaml)
   fi
-  if [[ -f /opt/theeverthread/keycloak.enabled ]]; then
+  if [[ -f /opt/theeverthread/keycloak.remote.enabled ]]; then
+    if [[ -f /opt/theeverthread/keycloak.enabled ]]; then
+      echo 'Choose one Keycloak deployment mode before deploying.' >&2
+      return 1
+    fi
+    overlays+=(-f /opt/theeverthread/compose.keycloak-remote.yaml)
+  elif [[ -f /opt/theeverthread/keycloak.enabled ]]; then
     overlays+=(-f /opt/theeverthread/compose.keycloak.yaml)
   fi
   docker compose --env-file /opt/theeverthread/secrets.env --env-file "$1" \

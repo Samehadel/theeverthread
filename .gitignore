@@ -4,3 +4,6 @@
 .DS_Store
 .playwright-cli/
 output/playwright/
+
+/deploy/aws/secrets.env
+/deploy/aws/keycloak/keycloak.env
