@@ -91,6 +91,19 @@
                   Switch account
                 </button>
               }
+            } @else if (keycloak()) {
+              <button class="button" type="button" (click)="signInWithKeycloak()">
+                {{ t("identity.login") }}
+              </button>
+            } @else if (keycloak() === null) {
+              @if (authModeFailed()) {
+                <p role="alert">{{ t("identity.unavailable") }}</p>
+                <button type="button" class="button secondary" (click)="loadMode()">
+                  {{ t("identity.retry") }}
+                </button>
+              } @else {
+                <p appLoadingStatus>{{ t("identity.working") }}</p>
+              }
             } @else {
               <button
                 class="text-link my-5"

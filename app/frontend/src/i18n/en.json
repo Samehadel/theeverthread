@@ -71,6 +71,7 @@
     "workspace_share_description": "Owners can invite contributors. Every active member can read all knowledge in that workspace, including what was captured before they joined. Each creator keeps control of editing their own entries."
   },
   "identity": {
+    "oidcFailed": "Unable to sign in. Verify your email or contact support if you already have an account.",
     "eyebrow": "Your team starts here",
     "title": {
       "register": "Create account",

@@ -20,8 +20,10 @@ import java.util.List;
 public class VerificationController {
     private final IdentityService identity;
     private final SessionLogin login;
+    private final AuthMode authMode;
 
-    public VerificationController(IdentityService identity, SessionLogin login) {
+    public VerificationController(IdentityService identity, SessionLogin login, AuthMode authMode) {
+        this.authMode = authMode;
         this.identity = identity;
         this.login = login;
     }
@@ -35,6 +37,7 @@ public class VerificationController {
             HttpServletRequest request,
             HttpServletResponse response,
             Authentication principal) {
+        authMode.requireLegacy();
         // Identity's transaction commits activation before any authenticated session is saved.
         var result = identity.verify(body.id(), body.token());
         if (result.account() != null) {

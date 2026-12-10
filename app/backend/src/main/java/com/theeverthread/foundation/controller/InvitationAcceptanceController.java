@@ -27,6 +27,7 @@ public class InvitationAcceptanceController {
     private final InvitationAcceptanceService acceptance;
     private final SessionLogin login;
     private final RefreshSessions refresh;
+    private final AuthMode authMode;
 
     @PostMapping("/preview")
     public InvitationAcceptanceView preview(
@@ -46,6 +47,13 @@ public class InvitationAcceptanceController {
             HttpServletRequest request,
             HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
+        if (authMode.keycloak()) {
+            if (principal == null || body.password() != null || body.fullName() != null) {
+                throw new com.theeverthread.identity.api.exception.IdentityException(
+                        401, "SIGN_IN_REQUIRED", "Sign in through Keycloak before accepting.");
+            }
+            return acceptance.accept(body, principal.getName());
+        }
         // Commit acceptance before session creation. A retry sees the used-link result, never a
         // login grant.
         var account = acceptance.accept(body, principal == null ? null : principal.getName());

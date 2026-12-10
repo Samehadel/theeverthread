@@ -14,6 +14,8 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { IdentityStore } from './identity.store';
+import { IdentityApi } from './identity.api';
+import { takeInvitationReturn } from '../invitations/invitation-return';
 @Component({
   selector: 'app-identity-page',
   imports: [
@@ -28,6 +30,11 @@ import { IdentityStore } from './identity.store';
 })
 export class IdentityPage {
   readonly store = inject(IdentityStore);
+  private readonly api = inject(IdentityApi);
+  private readonly destroy = inject(DestroyRef);
+  readonly keycloak = signal<boolean | null>(null);
+  readonly authModeFailed = signal(false);
+  readonly oidcStatus = inject(ActivatedRoute).snapshot.queryParamMap.get('oidc');
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   readonly mode = this.route.snapshot.data['mode'] as
@@ -116,6 +123,7 @@ export class IdentityPage {
   readonly invalidFragment = signal(false);
   constructor() {
     this.store.clear();
+    if (this.mode === 'login' || this.isRegistration) this.loadMode();
     if (this.mode === 'workspace') this.store.run({ kind: 'current' });
     if (this.mode === 'verify') {
       this.route.fragment.pipe(takeUntilDestroyed()).subscribe((fragment) => {
@@ -167,7 +175,7 @@ export class IdentityPage {
         void this.router.navigateByUrl(
           this.socialStatus === 'LINK_REQUIRED'
             ? '/link-account'
-            : '/knowledge',
+            : this.oidcStatus === 'success' ? takeInvitationReturn() ?? '/knowledge' : '/knowledge',
         );
       }
       if (
@@ -181,6 +189,14 @@ export class IdentityPage {
         void this.router.navigateByUrl('/login');
     });
   }
+  loadMode() {
+    this.authModeFailed.set(false);
+    this.api.authMode().pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: (keycloak) => this.keycloak.set(keycloak),
+      error: () => this.authModeFailed.set(true),
+    });
+  }
+
   register() {
     this.submitted.set(true);
     this.registration.markAllAsTouched();

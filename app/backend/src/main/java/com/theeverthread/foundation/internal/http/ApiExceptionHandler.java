@@ -63,6 +63,12 @@ class ApiExceptionHandler {
                                 "SERVICE_UNAVAILABLE", "The service is temporarily unavailable."));
     }
 
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    void denied(org.springframework.security.access.AccessDeniedException exception) {
+        // Let Spring Security's filter chain issue the response for the active credential type.
+        throw exception;
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiEnvelope<Void>> handle(Exception exception) {
         int status = exception instanceof ErrorResponse error ? error.getStatusCode().value() : 500;

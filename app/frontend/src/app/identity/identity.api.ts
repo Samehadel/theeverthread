@@ -1,7 +1,7 @@
 import { BACKGROUND_REQUEST } from '../core/loading.interceptor';
 import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpContext } from '@angular/common/http';
-import { switchMap, map } from 'rxjs';
+import { switchMap, map, shareReplay, tap } from 'rxjs';
 export interface Registration {
   fullName: string;
   email: string;
@@ -40,6 +40,13 @@ interface Envelope<T> {
 @Injectable({ providedIn: 'root' })
 export class IdentityApi {
   private readonly http = inject(HttpClient);
+  private readonly mode = this.http.get<Envelope<{ keycloak: boolean }>>('/api/auth/mode')
+    .pipe(map(({ data }) => data.keycloak), shareReplay({ bufferSize: 1, refCount: false }));
+
+  authMode() {
+    return this.mode;
+  }
+
   selectWorkspace(id: string) {
     return this.http
       .get<Envelope<Account>>('/api/workspaces/' + id)
@@ -115,6 +122,16 @@ export class IdentityApi {
     return this.post<Account>('/api/auth/login', { email, password });
   }
   logout() {
-    return this.post<void>('/api/auth/logout', {});
+    return this.http.get<Envelope<{ token: string; headerName: string }>>('/api/auth/csrf').pipe(
+      switchMap(({ data }) => this.http.post<void>('/api/auth/logout', {}, {
+        observe: 'response',
+        headers: { [data.headerName]: data.token },
+      })),
+      tap((response) => {
+        const location = response.headers.get('X-Logout-Location');
+        if (location) window.location.assign(location);
+      }),
+      map(() => undefined),
+    );
   }
 }
