@@ -43,3 +43,5 @@ databaseChangeLog:
       file: db/knowledge/20261205-002-reusable-workspace-labels.sql
   - include:
       file: db/knowledge/20261205-003-workspace-label-colors.sql
+  - include:
+      file: db/identity/20261207-001-oidc-identities.sql

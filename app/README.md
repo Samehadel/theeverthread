@@ -371,3 +371,7 @@ Workspace invitations add membership alongside the default workspace. Existing a
 Deploy the matching backend and frontend after taking a database backup and stopping old backend instances. The new versioned workspace migration preserves existing IDs, credentials and content and replaces organization/account classifications with workspace memberships. Invalidate old sessions at rollout. Restore the backup and old binaries for rollback; do not run old binaries against the new schema.
 
 Knowledge and invitation APIs require `X-Workspace-Id`. See [OpenAPI](backend/src/main/resources/openapi.yaml) and [workspace identity design](../architecture/backend/workspace-identity.md).
+
+## Keycloak authentication
+
+See the [Keycloak setup and migration guide](keycloak/README.md) for local containers, production configuration, and existing account cutover.

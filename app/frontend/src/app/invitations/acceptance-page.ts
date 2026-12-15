@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   effect,
   inject,
   signal,
@@ -16,6 +17,7 @@ import { TranslocoDirective } from '@jsverse/transloco';
 import { AuthStore } from '../core/auth.store';
 import { InvitationLink } from './acceptance.api';
 import { AcceptanceStore } from './acceptance.store';
+import { saveInvitationReturn } from './invitation-return';
 
 @Component({
   selector: 'app-acceptance-page',
@@ -32,6 +34,9 @@ import { AcceptanceStore } from './acceptance.store';
 export class AcceptancePage {
   readonly store = inject(AcceptanceStore);
   private readonly api = inject(IdentityApi);
+  private readonly destroy = inject(DestroyRef);
+  readonly keycloak = signal<boolean | null>(null);
+  readonly authModeFailed = signal(false);
   readonly signingIn = signal(false);
   readonly loginError = signal('');
   readonly existingAccount = signal(false);
@@ -64,6 +69,7 @@ export class AcceptancePage {
   });
 
   constructor() {
+    this.loadMode();
     this.route.fragment.pipe(takeUntilDestroyed()).subscribe((fragment) => {
       if (fragment === null && this.link) return;
       const match = /^([1-9][0-9]{0,18})\.([A-Za-z0-9_-]{43})$/i.exec(
@@ -93,6 +99,20 @@ export class AcceptancePage {
     if (this.link && !this.store.submitting()) this.store.load(this.link);
   }
 
+  loadMode() {
+    this.authModeFailed.set(false);
+    this.api.authMode().pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: (keycloak) => this.keycloak.set(keycloak),
+      error: () => this.authModeFailed.set(true),
+    });
+  }
+
+  signInWithKeycloak() {
+    if (!this.link) return;
+    saveInvitationReturn(this.link);
+    window.location.assign('/api/auth/login');
+  }
+
   async signIn() {
     const email = this.store.preview()?.email;
     if (!email || this.signingIn()) return;
@@ -115,6 +135,7 @@ export class AcceptancePage {
 
   async switchAccount() {
     try {
+      if (this.keycloak() && this.link) saveInvitationReturn(this.link);
       await firstValueFrom(this.api.logout());
       this.auth.clear();
       this.existingAccount.set(true);

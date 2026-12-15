@@ -844,7 +844,7 @@ paths:
         "403":
           description: Verified-administrator authorization denied.
         "401":
-          description: AUTHENTICATION_REQUIRED; session absent or expired.
+          description: AUTHENTICATION_REQUIRED or OIDC_AUTHENTICATION_REQUIRED; session absent or expired.
     post:
       operationId: sendTeamInvitation
       summary: Send one team invitation as a verified workspace administrator.
@@ -870,7 +870,7 @@ paths:
         "403":
           description: CSRF_INVALID or verified-administrator authorization denied.
         "401":
-          description: AUTHENTICATION_REQUIRED; session absent or expired.
+          description: AUTHENTICATION_REQUIRED or OIDC_AUTHENTICATION_REQUIRED; session absent or expired.
         "409":
           description: ALREADY_MEMBER, INVITATION_PENDING, or ACCOUNT_LIMIT. No email sent.
         "500":
@@ -1011,7 +1011,7 @@ paths:
         "403":
           description: CSRF_INVALID or verified-administrator authorization denied.
         "401":
-          description: AUTHENTICATION_REQUIRED; session absent or expired.
+          description: AUTHENTICATION_REQUIRED or OIDC_AUTHENTICATION_REQUIRED; session absent or expired.
         "404":
           description: INVITATION_NOT_FOUND in this workspace; safe to retry sending.
     parameters:
@@ -1305,12 +1305,45 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CsrfEnvelope"
+  /api/auth/mode:
+    get:
+      operationId: authenticationMode
+      summary: Indicate whether to use the Keycloak browser flow.
+      security: []
+      responses:
+        "200":
+          description: Current login mode; response is not cached.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      keycloak:
+                        type: boolean
+                  error:
+                    type: "null"
   /api/auth/login:
+    get:
+      operationId: startLogin
+      summary: Start browser sign-in or signup.
+      security: []
+      parameters:
+        - in: query
+          name: signup
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "302":
+          description: Redirects to the selected browser authentication flow.
     post:
+      deprecated: true
       operationId: login
       summary:
-        Email/password login; both account and workspace must be ACTIVE. Rotate session ID and CSRF and issue
-        a rotating refresh cookie.
+        Legacy email/password login. Available during the migration window when Keycloak is disabled.
       security: []
       responses:
         "200":
@@ -1337,6 +1370,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+        "410":
+          description: OIDC_REQUIRED; navigate to GET /api/auth/login.
       requestBody:
         required: true
         content:
@@ -1367,6 +1402,7 @@ paths:
   /api/auth/refresh:
     post:
       operationId: refreshSession
+      deprecated: true
       summary: Restore a session and rotate the refresh cookie without extending its absolute expiry
       description:
         "Fetch /api/auth/csrf first, including the anonymous session cookie and masked token.
@@ -1413,7 +1449,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AccountEnvelope"
         "401":
-          description: AUTHENTICATION_REQUIRED; session absent or expired.
+          description: AUTHENTICATION_REQUIRED or OIDC_AUTHENTICATION_REQUIRED; session absent or expired.
         "403":
           description: Access denied or account/workspace no longer active
           content:
@@ -1434,13 +1470,33 @@ paths:
             type: string
       responses:
         "204":
-          description: Logged out, no body
+          description: The local session is closed. Follow the optional logout location in a browser.
+          headers:
+            X-Logout-Location:
+              description: Keycloak end-session URL, present in Keycloak mode.
+              schema:
+                type: string
+                format: uri
         "403":
           description: Invalid CSRF
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /api/integrations/status:
+    get:
+      operationId: integrationStatus
+      summary: Check Keycloak integration access in Keycloak mode.
+      description: Requires the integration:status scope and Everthread API service-status client role.
+      security:
+        - KeycloakBearer: []
+      responses:
+        "200":
+          description: Integration is authorized.
+        "401":
+          description: Missing or invalid access token.
+        "403":
+          description: Missing scope or client role.
   /api/workspaces:
     post:
       operationId: createWorkspace
@@ -1512,6 +1568,11 @@ components:
                 format: email
                 maxLength: 254
   securitySchemes:
+    KeycloakBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Keycloak access token with only the theeverthread-api audience.
     RefreshCookie:
       type: apiKey
       in: cookie
