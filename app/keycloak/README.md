@@ -23,6 +23,14 @@ Fill the four blank values with independently generated local secrets. Keep the 
 
 The realm JSON is applied to an empty Keycloak database. An existing realm keeps its settings on restart. Apply later changes through the Keycloak Admin API or the admin console and verify the resulting configuration. Changing an environment variable alone does not update an already imported client secret or SMTP setting.
 
+## Login theme
+
+The [Everthread theme](themes/everthread/login) follows the app's sign-in design and inherits Keycloak's login forms. Local Compose mounts the theme automatically. A fresh realm import selects `everthread`.
+
+For the same-host production overlay, copy the theme directory to `/opt/theeverthread/keycloak/themes/everthread` before starting or recreating Keycloak. For the dedicated host, copy it to `/opt/theeverthread-keycloak/themes/everthread` and use the updated standalone Compose file. Keep the directory readable by the container. Recreate Keycloak with the updated Compose configuration to pick up the mount.
+
+For an existing realm, open the Keycloak Admin Console and select **Realm settings → Themes → Login theme → everthread**, then save. Open the application's login flow in a private browser window to verify the new theme. To roll back the appearance, restore the previous login theme in the same setting.
+
 ## Authentication and authorization
 
 | Client | Grant | Permissions and restrictions |
