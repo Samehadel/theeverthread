@@ -1,6 +1,7 @@
 {
   "realm": "everthread",
   "enabled": true,
+  "loginTheme": "everthread",
   "sslRequired": "external",
   "registrationAllowed": true,
   "registrationEmailAsUsername": true,
